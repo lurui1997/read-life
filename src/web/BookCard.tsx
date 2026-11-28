@@ -17,12 +17,12 @@ export function BookCard({ book, large = false, subtitle = null, href, externalH
   const className = [large ? 'card card-large' : 'card', fresh ? 'is-fresh' : ''].filter(Boolean).join(' ')
   return (
     <article className={className}>
-      <a className="card-cover" href={to}>
+      <a className="card-cover" href={to} target="_blank" rel="noopener noreferrer">
         {book.cover ? <img src={book.cover} alt="" loading="lazy" /> : <div className="cover-fallback" />}
       </a>
       <div className="card-body">
         <h2 className="card-title">
-          <a href={to}>{book.title || '未命名'}</a>
+          <a href={to} target="_blank" rel="noopener noreferrer">{book.title || '未命名'}</a>
         </h2>
         <p className="card-author">{book.author || '未知作者'}</p>
         {subtitle ? <p className="card-subtitle">{subtitle}</p> : null}
