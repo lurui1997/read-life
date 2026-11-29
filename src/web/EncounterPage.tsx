@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { getEncounter, getPublicEncounter } from './api'
+import { CopyHighlightButton } from './CopyHighlightButton'
 import { encounterHref, encounterView, readingScope, sharedBookHref, type Encounter, type EncounterSection, type EncounterView, type ReadingScope } from '../shared/encounter'
 
 const countKey = 'read-life.encounter-count'
@@ -228,25 +229,23 @@ export function EncounterPage({
   )
 }
 
-function EncounterList({ lines, shareToken }: { lines: Encounter[]; shareToken?: string }) {
+export function EncounterList({ lines, shareToken }: { lines: Encounter[]; shareToken?: string }) {
   return (
     <ol className="encounter-list">
-      {lines.map((encounter) => (
-        <li key={encounter.bookmarkId}>
-          <a
-            className="encounter"
-            href={shareToken ? sharedBookHref(shareToken, encounter.bookId, encounter.bookmarkId) : encounterHref(encounter.bookId, encounter.bookmarkId)}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <p className="encounter-line">{encounter.markText}</p>
-            <span className="encounter-meta">
-              <span className="encounter-title">{encounter.title || '未命名'}</span>
+      {lines.map((encounter) => {
+        const href = shareToken ? sharedBookHref(shareToken, encounter.bookId, encounter.bookmarkId) : encounterHref(encounter.bookId, encounter.bookmarkId)
+        const title = encounter.title || '未命名'
+        return (
+          <li key={encounter.bookmarkId} className="encounter">
+            <a className="encounter-link" href={href} target="_blank" rel="noreferrer">
+              <p className="encounter-line">{encounter.markText}</p>
+              <span className="encounter-title">{title}</span>
               <span className="encounter-go">去这一章</span>
-            </span>
-          </a>
-        </li>
-      ))}
+            </a>
+            <CopyHighlightButton markText={encounter.markText} title={title} />
+          </li>
+        )
+      })}
     </ol>
   )
 }

@@ -1077,14 +1077,29 @@ button:disabled {
 }
 
 .encounter {
-  display: block;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-rows: auto auto;
+  column-gap: 16px;
+  row-gap: 14px;
+  align-items: baseline;
   margin: 0;
   padding: 16px 0;
   color: inherit;
   border-top: 1px solid var(--surface-border);
 }
 
-.encounter-list > li:first-child .encounter {
+.encounter-link {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: subgrid;
+  grid-column: 1 / -1;
+  grid-row: 1 / span 2;
+  min-width: 0;
+  color: inherit;
+}
+
+.encounter-list > li.encounter:first-child {
   padding-top: 4px;
   border-top: 0;
 }
@@ -1104,6 +1119,8 @@ button:disabled {
 }
 
 .encounter-line {
+  grid-column: 1 / -1;
+  grid-row: 1;
   margin: 0;
   font-size: 1.2rem;
   line-height: 1.65;
@@ -1111,31 +1128,63 @@ button:disabled {
   text-wrap: pretty;
 }
 
-.encounter-meta {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  margin-top: 14px;
+.encounter-title,
+.encounter-go,
+.encounter > .copy-highlight {
   font-family: var(--font-sans);
   font-size: 0.8125rem;
-  color: var(--ink-muted);
 }
 
 .encounter-title {
+  grid-column: 1;
+  grid-row: 2;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--ink-muted);
 }
 
 .encounter-go {
-  flex: none;
+  grid-column: 3;
+  grid-row: 2;
   color: var(--accent-deep);
 }
 
+.encounter > .copy-highlight {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.copy-highlight {
+  position: relative;
+  z-index: 1;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--accent-deep);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.copy-highlight:hover,
+.encounter:hover .copy-highlight,
 .encounter:hover .encounter-go {
   color: var(--accent);
+}
+
+.copy-highlight.is-failed,
+.copy-highlight.is-failed:hover {
+  color: var(--danger);
+}
+
+.highlight .copy-highlight {
+  display: block;
+  width: fit-content;
+  margin: 10px 0 0 auto;
 }
 
 .shelf-tools {

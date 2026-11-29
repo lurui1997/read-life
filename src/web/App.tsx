@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { getBook, getBooks, getKeyStatus, getMe, getPublicBook, getPublicShelf, getShare, getSync, loginAccount, logoutAccount, pollWereadLogin, registerAccount, saveKey, saveShare, startSync, startWereadLogin, unlinkWeread, type AuthMe, type ShareStatus } from './api'
 import { formatDuration, formatProgress } from './format'
 import { BookCard } from './BookCard'
+import { CopyHighlightButton } from './CopyHighlightButton'
 import { EncounterPage } from './EncounterPage'
 import { Handbook } from './Handbook'
 import { ReadingMap } from './ReadingMap'
@@ -725,6 +726,7 @@ function BookPage({
               {chapter.highlights.map((highlight) => (
                 <blockquote className="highlight" data-bookmark={highlight.bookmarkId} key={highlight.bookmarkId}>
                   <p>{highlight.markText}</p>
+                  <CopyHighlightButton markText={highlight.markText} title={book.title || '未命名'} />
                 </blockquote>
               ))}
             </section>
