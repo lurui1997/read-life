@@ -19,14 +19,20 @@ function encounter(patch: Partial<Encounter> = {}): Encounter {
 }
 
 describe('划线复制', () => {
-  it('复制原文和书名，中间空一行，书名用破折号标出来', () => {
+  it('复制原文和书名，中间空一行，书名用书名号包起来', () => {
     expect(highlightClipboardText(quote, '逆流而上：刘媛媛的成长课')).toBe(
-      `${quote}\n\n——逆流而上：刘媛媛的成长课`,
+      `${quote}\n\n——《逆流而上：刘媛媛的成长课》`,
     )
   })
 
   it('多行原文保持原样，空书名用未命名', () => {
-    expect(highlightClipboardText(' 第一行\r\n第二行\n', '  ')).toBe('第一行\n第二行\n\n——未命名')
+    expect(highlightClipboardText(' 第一行\r\n第二行\n', '  ')).toBe('第一行\n第二行\n\n——《未命名》')
+  })
+
+  it('书名本身已有书名号时不再套一层', () => {
+    expect(highlightClipboardText(quote, ' 《逆流而上：刘媛媛的成长课》 ')).toBe(
+      `${quote}\n\n——《逆流而上：刘媛媛的成长课》`,
+    )
   })
 
   it('划线条目上有复制，去这一章仍打开这一条', () => {

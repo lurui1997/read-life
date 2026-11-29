@@ -2,8 +2,14 @@ import { useEffect, useState } from 'react'
 
 export function highlightClipboardText(markText: string, title: string): string {
   const quote = markText.replace(/\r\n/g, '\n').trim()
-  const book = title.trim() || '未命名'
-  return `${quote}\n\n——${book}`
+  return `${quote}\n\n——${bookTitle(title)}`
+}
+
+function bookTitle(title: string): string {
+  const trimmed = title.trim()
+  if (!trimmed) return '《未命名》'
+  if (trimmed.startsWith('《') && trimmed.endsWith('》')) return trimmed
+  return `《${trimmed}》`
 }
 
 export function CopyHighlightButton({ markText, title }: { markText: string; title: string }) {
