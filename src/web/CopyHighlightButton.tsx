@@ -26,16 +26,10 @@ export function CopyHighlightButton({ markText, title }: { markText: string; tit
     event.preventDefault()
     event.stopPropagation()
     const text = highlightClipboardText(markText, title)
-    const finish = (ok: boolean) => {
+    void copyPlainText(text).then((ok) => {
       setNotice(ok ? 'copied' : 'failed')
       setTick((value) => value + 1)
-    }
-    const clipboard = navigator.clipboard
-    if (clipboard?.writeText) {
-      void clipboard.writeText(text).then(() => finish(true)).catch(() => finish(copyWithSelection(text)))
-      return
-    }
-    finish(copyWithSelection(text))
+    })
   }
 
   const label = notice === 'copied' ? '已复制' : notice === 'failed' ? '未能复制' : '复制'
@@ -49,6 +43,14 @@ export function CopyHighlightButton({ markText, title }: { markText: string; tit
       {label}
     </button>
   )
+}
+
+export function copyPlainText(text: string): Promise<boolean> {
+  const clipboard = navigator.clipboard
+  if (clipboard?.writeText) {
+    return clipboard.writeText(text).then(() => true).catch(() => copyWithSelection(text))
+  }
+  return Promise.resolve(copyWithSelection(text))
 }
 
 function copyWithSelection(text: string): boolean {
