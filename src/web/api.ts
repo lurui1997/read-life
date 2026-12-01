@@ -1,4 +1,5 @@
 import type { Encounter, EncounterSection, EncounterView, ReadingScope } from '../shared/encounter'
+import type { ReviewQuote, ReviewThemeGroup } from '../shared/review'
 import type { MapQuote, MapSourceBook } from '../shared/reading-map'
 import type { BookDetail, BooksResponse, SyncStatus } from '../shared/types'
 
@@ -229,4 +230,61 @@ export function drawHandbookChapter(position: number, handbookId: string) {
     method: 'POST',
     body: JSON.stringify({ handbookId }),
   })
+}
+
+export type ReviewBoard = {
+  year: number
+  years: number[]
+  timeZone: string
+  rule: string
+  themes: ReviewThemeGroup[]
+  withoutSentence: number
+  drafts: Array<{ id: string; year: number; theme: string; updatedAt: string }>
+}
+
+export type ReviewDraft = {
+  id: string
+  year: number
+  theme: string
+  commentary: string
+  body: string
+  short: string
+  quotes: ReviewQuote[]
+  createdAt: string
+  updatedAt: string
+}
+
+export function getReview(year?: number | null) {
+  const query = year == null ? '' : `?year=${year}`
+  return request<ReviewBoard>(`/api/review${query}`)
+}
+
+export function getReviewDraft(id: string) {
+  return request<{ draft: ReviewDraft }>(`/api/review/drafts/${encodeURIComponent(id)}`)
+}
+
+export function saveReviewDraft(body: {
+  year: number
+  theme: string
+  commentary: string
+  body?: string
+  quotes: Array<{ bookId: string; bookmarkId: string; extra?: boolean }>
+}) {
+  return request<{ draft: ReviewDraft }>('/api/review/drafts', { method: 'POST', body: JSON.stringify(body) })
+}
+
+export function updateReviewDraft(id: string, body: {
+  theme: string
+  commentary: string
+  body: string
+  quotes?: Array<{ bookId: string; bookmarkId: string; extra?: boolean }>
+}) {
+  return request<{ draft: ReviewDraft }>(`/api/review/drafts/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  })
+}
+
+export function deleteReviewDraft(id: string) {
+  return request<{ ok: boolean }>(`/api/review/drafts/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }

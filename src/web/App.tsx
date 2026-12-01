@@ -5,6 +5,7 @@ import { BookCard } from './BookCard'
 import { CopyHighlightButton } from './CopyHighlightButton'
 import { EncounterPage } from './EncounterPage'
 import { Handbook } from './Handbook'
+import { ReviewPage } from './ReviewPage'
 import { ReadingMap } from './ReadingMap'
 import { ShelfBrowse } from './ShelfBrowse'
 import { FeatureShowcase, readShowcaseDismissed } from './FeatureShowcase'
@@ -24,6 +25,7 @@ type Route =
   | { name: 'map' }
   | { name: 'handbook' }
   | { name: 'encounter' }
+  | { name: 'review' }
   | { name: 'share'; token: string; page: 'shelf' | 'book' | 'encounter' | 'map'; bookId: string | null }
 
 function readShare(path: string): Route | null {
@@ -49,6 +51,7 @@ function readRoute(): Route {
   if (path === '/map') return { name: 'map' }
   if (path === '/handbook') return { name: 'handbook' }
   if (path === '/encounter') return { name: 'encounter' }
+  if (path === '/review') return { name: 'review' }
   if (path.startsWith('/book/')) return { name: 'book', bookId: decodeURIComponent(path.slice('/book/'.length)) }
   return { name: 'shelf' }
 }
@@ -169,7 +172,7 @@ export function App() {
   const onBook = route.name === 'book'
   const shelfChrome = onShelf || route.name === 'settings'
   const shareHome = route.name === 'share' ? `/s/${encodeURIComponent(route.token)}` : '/'
-  const minimalNav = shelfChrome || onBook || route.name === 'handbook' || route.name === 'encounter' || (route.name === 'share' && route.page !== 'map')
+  const minimalNav = shelfChrome || onBook || route.name === 'handbook' || route.name === 'encounter' || route.name === 'review' || (route.name === 'share' && route.page !== 'map')
 
   return (
     <div className={`app app-${route.name}`}>
@@ -187,6 +190,7 @@ export function App() {
           ) : me?.authRequired && !me.user ? null : (
             <>
               <a className="nav-text" href="/encounter" aria-current={route.name === 'encounter' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go('/encounter') }}>划线</a>
+              <a className="nav-text" href="/review" aria-current={route.name === 'review' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go('/review') }}>回顾</a>
               <a className="nav-text" href="/handbook" onClick={(event) => { event.preventDefault(); go('/handbook') }}>手册</a>
               <a className="nav-text nav-map" href="/map" onClick={(event) => { event.preventDefault(); go('/map') }}>地图</a>
             </>
@@ -265,6 +269,7 @@ export function App() {
       ) : null}
       {route.name === 'map' ? <ReadingMap onClose={() => go('/')} /> : null}
       {route.name === 'handbook' ? <Handbook /> : null}
+      {route.name === 'review' ? <ReviewPage libraryVersion={libraryVersion} /> : null}
       {route.name === 'encounter' ? <EncounterPage libraryVersion={libraryVersion} /> : null}
       {route.name === 'book' ? (
         <BookPage bookId={route.bookId} libraryVersion={libraryVersion} onBack={() => go('/')} />

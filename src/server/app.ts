@@ -13,6 +13,8 @@ import { WereadError, type WereadClient } from './weread'
 import { createWereadLogin } from './weread-login'
 import { wereadReaderUrl } from './weread-url'
 import { aggregateEncounters, encounterView, inReadingScope, pickEncounters, readingScope } from '../shared/encounter'
+import { calendarYear } from '../shared/review'
+import { createReviewDraft, editReviewDraft, presentDraft, readDraftEdit, readNewDraft, reviewBoard } from './review'
 import { HANDBOOK_BOOK_LIMIT, handbookBookIds } from '../shared/handbook'
 import { contentDisposition, exportFilename, highlightsToCsv, highlightsToMarkdown } from '../shared/export-highlights'
 import type { SyncStatus } from '../shared/types'
@@ -428,6 +430,41 @@ export function createApp(options: AppOptions) {
     })
   })
 
+  app.get('/api/review', (c) => {
+    const requested = c.req.query('year')
+    const year = parseReviewYear(requested) ?? calendarYear(now())
+    if (requested && parseReviewYear(requested) == null) return c.json({ error: '没有这一年' }, 400)
+    return c.json(reviewBoard(db, c.get('userId'), year, now()))
+  })
+
+  app.get('/api/review/drafts/:id', (c) => {
+    const draft = db.getReviewDraft(c.req.param('id'), c.get('userId'))
+    if (!draft) return c.json({ error: '没有这篇草稿' }, 404)
+    return c.json({ draft: presentDraft(draft) })
+  })
+
+  app.post('/api/review/drafts', async (c) => {
+    const input = readNewDraft(await c.req.json().catch(() => null))
+    if ('error' in input) return c.json({ error: input.error }, 400)
+    const draft = createReviewDraft(db, c.get('userId'), input)
+    if ('error' in draft) return c.json({ error: draft.error }, 400)
+    return c.json({ draft })
+  })
+
+  app.put('/api/review/drafts/:id', async (c) => {
+    const input = readDraftEdit(await c.req.json().catch(() => null))
+    if ('error' in input) return c.json({ error: input.error }, 400)
+    const draft = editReviewDraft(db, c.get('userId'), c.req.param('id'), input)
+    if (!draft) return c.json({ error: '没有这篇草稿' }, 404)
+    if ('error' in draft) return c.json({ error: draft.error }, 400)
+    return c.json({ draft })
+  })
+
+  app.delete('/api/review/drafts/:id', (c) => {
+    if (!db.deleteReviewDraft(c.req.param('id'), c.get('userId'))) return c.json({ error: '没有这篇草稿' }, 404)
+    return c.json({ ok: true })
+  })
+
   app.get('/api/books', (c) => {
     const userId = c.get('userId')
     return c.json({
@@ -650,6 +687,13 @@ function drawEncounters(db: AppDatabase, userId: string, countRaw: string | unde
   const names = groupNamesByBook(db.listArchiveGroups(userId))
   const sourced = lines.map((line) => ({ ...line, groupNames: names.get(line.bookId) ?? [] }))
   return { sections: aggregateEncounters(sourced, view, now, count, Math.random, exclude) }
+}
+
+function parseReviewYear(raw: string | undefined): number | null {
+  if (!raw || !/^\d{4}$/.test(raw)) return null
+  const year = Number(raw)
+  if (year < 1970 || year > 2100) return null
+  return year
 }
 
 function groupNamesByBook(groups: Array<{ name: string; bookIds: string[] }>): Map<string, string[]> {
