@@ -30,8 +30,24 @@ export type EncounterSection = {
   label: string
   bookCount: number
   lineCount: number
-  encounters: Encounter[]
 }
+
+export type EncounterSource = {
+  bookmarkId: string
+  bookId: string
+  title: string
+  chapterUid: number
+  chapterIdx: number
+  range: string | null
+  finishReading: boolean
+  progress: number | null
+  category: string | null
+}
+
+export type SectionLine = EncounterSource & { groupNames: string[] }
+
+export const sectionPageSize = 40
+export const sectionPageMax = 100
 
 export function encounterView(raw: string | null | undefined): EncounterView {
   if (raw === 'group' || raw === 'category') return raw
@@ -163,6 +179,55 @@ function topCategory(category: string | null | undefined): string {
   return head || '未分类'
 }
 
+export function sectionPageWindow(offset: number, limit: number): { offset: number; limit: number } {
+  const safeOffset = Number.isInteger(offset) && offset > 0 ? offset : 0
+  const safeLimit = Number.isInteger(limit) ? Math.min(sectionPageMax, Math.max(1, limit)) : sectionPageSize
+  return { offset: safeOffset, limit: safeLimit }
+}
+
+function sectionKeys(line: { category: string | null; groupNames: string[] }, view: Exclude<EncounterView, 'flat'>): string[] {
+  if (view === 'category') return [topCategory(line.category)]
+  return line.groupNames.length > 0 ? line.groupNames : ['未分组']
+}
+
+export function pageSectionHighlights<T extends SectionLine>(
+  lines: T[],
+  view: Exclude<EncounterView, 'flat'>,
+  section: string,
+  offset: number,
+  limit: number,
+): { lines: T[]; total: number; offset: number; limit: number } {
+  const window = sectionPageWindow(offset, limit)
+  const matched = lines.filter((line) => sectionKeys(line, view).includes(section)).sort(compareSectionLines)
+  return {
+    lines: matched.slice(window.offset, window.offset + window.limit),
+    total: matched.length,
+    offset: window.offset,
+    limit: window.limit,
+  }
+}
+
+function compareSectionLines(left: SectionLine, right: SectionLine): number {
+  const title = left.title.localeCompare(right.title, 'zh-CN') || left.bookId.localeCompare(right.bookId)
+  if (title !== 0) return title
+  const chapter = left.chapterIdx - right.chapterIdx || left.chapterUid - right.chapterUid
+  if (chapter !== 0) return chapter
+  const leftStart = rangeStart(left.range)
+  const rightStart = rangeStart(right.range)
+  if (leftStart == null && rightStart == null) return left.bookmarkId.localeCompare(right.bookmarkId)
+  if (leftStart == null) return 1
+  if (rightStart == null) return -1
+  if (leftStart !== rightStart) return leftStart - rightStart
+  return left.bookmarkId.localeCompare(right.bookmarkId)
+}
+
+function rangeStart(range: string | null): number | null {
+  if (!range) return null
+  const head = range.split('-')[0] ?? ''
+  if (!/^-?\d+$/.test(head)) return null
+  return Number(head)
+}
+
 function toEncounter(item: EncounterCandidate): Encounter {
   return {
     bookmarkId: item.bookmarkId,
@@ -174,17 +239,12 @@ function toEncounter(item: EncounterCandidate): Encounter {
 }
 
 export function aggregateEncounters(
-  lines: Array<HighlightLine & { groupNames: string[] }>,
+  lines: Array<{ bookId: string; category: string | null; groupNames: string[] }>,
   view: Exclude<EncounterView, 'flat'>,
-  now: Date,
-  count = 3,
-  random: () => number = Math.random,
-  exclude: ReadonlySet<string> = new Set(),
 ): EncounterSection[] {
-  const buckets = new Map<string, Array<HighlightLine & { groupNames: string[] }>>()
+  const buckets = new Map<string, Array<{ bookId: string }>>()
   for (const line of lines) {
-    const keys = view === 'category' ? [topCategory(line.category)] : line.groupNames.length > 0 ? line.groupNames : ['未分组']
-    for (const key of keys) {
+    for (const key of sectionKeys(line, view)) {
       const bucket = buckets.get(key) ?? []
       bucket.push(line)
       buckets.set(key, bucket)
@@ -196,7 +256,6 @@ export function aggregateEncounters(
       label: key,
       bookCount: new Set(bucket.map((line) => line.bookId)).size,
       lineCount: bucket.length,
-      encounters: pickEncounters(bucket, now, count, random, exclude, false),
     }))
     .sort((left, right) => right.lineCount - left.lineCount || left.label.localeCompare(right.label, 'zh-CN'))
 }

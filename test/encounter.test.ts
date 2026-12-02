@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aggregateEncounters, inReadingScope, isForgotten, isStandaloneSentence, pickEncounters, readingScope, type EncounterCandidate, type HighlightLine } from '../src/shared/encounter'
+import { aggregateEncounters, inReadingScope, isForgotten, isStandaloneSentence, pageSectionHighlights, pickEncounters, readingScope, sectionPageMax, type EncounterCandidate, type SectionLine } from '../src/shared/encounter'
 
 const now = new Date(2026, 8, 28, 12)
 
@@ -114,39 +114,89 @@ describe('还能独立读的划线', () => {
     expect(inReadingScope(unread, 'all')).toBe(true)
   })
 
-  it('按分类和分组把还能独立读的句子聚到一起', () => {
-    const ancient = Math.floor(new Date(2024, 0, 1).getTime() / 1000)
-    const sourced = (patch: Partial<HighlightLine & { groupNames: string[] }> & Pick<HighlightLine, 'bookmarkId' | 'markText'>): HighlightLine & { groupNames: string[] } => ({
-      bookId: 'book',
-      title: '旧书',
-      chapterUid: 1,
-      readUpdateTime: ancient,
-      finishReading: false,
-      progress: 20,
-      category: null,
-      groupNames: [],
-      ...patch,
-    })
+  it('按分类和分组计数时，展开后的划线与条数一致，半句也留在里面', () => {
     const lines = [
-      sourced({ bookmarkId: 'a', bookId: 'lit', category: '文学-小说', groupNames: ['枕边', '诗'], markText: '他把窗打开，夜里的风就这样进来了。' }),
-      sourced({ bookmarkId: 'b', bookId: 'lit', category: '文学-小说', groupNames: ['枕边', '诗'], markText: '她把信收回抽屉，没有再提起这件事。' }),
-      sourced({ bookmarkId: 'c', bookId: 'his', category: '历史', groupNames: [], markText: '他把地图折好，决定明天再出发。' }),
-      sourced({ bookmarkId: 'skip', bookId: 'his', category: '历史', groupNames: [], markText: '但是这句接上文。' }),
-      sourced({ bookmarkId: 'fresh', bookId: 'now', category: '历史', groupNames: ['枕边'], markText: '他把灯关掉，房间就这样安静下来。', readUpdateTime: Math.floor(new Date(2026, 8, 1).getTime() / 1000) }),
+      sectionLine({ bookmarkId: 'a', bookId: 'lit', title: '文', category: '文学-小说', groupNames: ['枕边', '诗'], markText: '他把窗打开，夜里的风就这样进来了。' }),
+      sectionLine({ bookmarkId: 'b', bookId: 'lit', title: '文', category: '文学-小说', groupNames: ['枕边', '诗'], markText: '她把信收回抽屉，没有再提起这件事。' }),
+      sectionLine({ bookmarkId: 'c', bookId: 'his', title: '史', category: '历史', groupNames: [], markText: '他把地图折好，决定明天再出发。' }),
+      sectionLine({ bookmarkId: 'skip', bookId: 'his', title: '史', category: '历史', groupNames: [], markText: '但是这句接上文。' }),
+      sectionLine({ bookmarkId: 'fresh', bookId: 'now', title: '新', category: '历史', groupNames: ['枕边'], markText: '他把灯关掉，房间就这样安静下来。' }),
     ]
-    const categories = aggregateEncounters(lines, 'category', now, 1, () => 0)
-    expect(categories.map((section) => [section.key, section.lineCount, section.bookCount, section.encounters.length])).toEqual([
-      ['历史', 3, 2, 1],
-      ['文学', 2, 1, 1],
+    expect(isStandaloneSentence('但是这句接上文。')).toBe(false)
+    const categories = aggregateEncounters(lines, 'category')
+    expect(categories.map((section) => [section.key, section.lineCount, section.bookCount])).toEqual([
+      ['历史', 3, 2],
+      ['文学', 2, 1],
     ])
-    const groups = aggregateEncounters(lines, 'group', now, 3, () => 0)
+    expect(listedIds(lines, 'category', '历史')).toEqual(['c', 'skip', 'fresh'])
+    expect(pageSectionHighlights(lines, 'category', '历史', 0, 40).total).toBe(3)
+    const groups = aggregateEncounters(lines, 'group')
     expect(Object.fromEntries(groups.map((section) => [section.key, section.lineCount]))).toEqual({
       枕边: 3,
       诗: 2,
       未分组: 2,
     })
     expect(groups.at(-1)?.key).toBe('未分组')
-    expect(groups.find((section) => section.key === '枕边')?.encounters.map((item) => item.bookmarkId).sort()).toEqual(['a', 'b', 'fresh'])
+    expect(listedIds(lines, 'group', '枕边')).toEqual(['a', 'b', 'fresh'])
+    expect(listedIds(lines, 'group', '未分组')).toEqual(['c', 'skip'])
     expect(groups.find((section) => section.key === '未分组')?.bookCount).toBe(1)
+    for (const section of groups) {
+      const page = pageSectionHighlights(lines, 'group', section.key, 0, 40)
+      expect(page.total).toBe(section.lineCount)
+      expect(new Set(page.lines.map((item) => item.bookId)).size).toBe(section.bookCount)
+    }
+  })
+
+  it('分类里的划线按书名、章节和范围内的位置排，翻页不会丢掉半句', () => {
+    const lines = [
+      sectionLine({ bookmarkId: 'late', bookId: 'yi', title: '乙书', chapterUid: 1, chapterIdx: 1, range: '1-2', markText: '但是这句接上文。' }),
+      sectionLine({ bookmarkId: 'far', bookId: 'jia', title: '甲书', chapterUid: 8, chapterIdx: 2, range: '1-2', markText: '他把地图折好，决定明天再出发。' }),
+      sectionLine({ bookmarkId: 'tail', bookId: 'jia', title: '甲书', chapterUid: 3, chapterIdx: 1, range: null, markText: '好。' }),
+      sectionLine({ bookmarkId: 'hundred', bookId: 'jia', title: '甲书', chapterUid: 3, chapterIdx: 1, range: '100-110', markText: '他把窗打开，夜里的风进来' }),
+      sectionLine({ bookmarkId: 'early', bookId: 'jia', title: '甲书', chapterUid: 3, chapterIdx: 1, range: '20-30', markText: '他把窗打开，夜里的风就这样进来了。' }),
+    ]
+    const first = pageSectionHighlights(lines, 'category', '未分类', 0, 2)
+    const second = pageSectionHighlights(lines, 'category', '未分类', 2, 2)
+    const third = pageSectionHighlights(lines, 'category', '未分类', 4, 2)
+    expect(first.total).toBe(5)
+    expect(first.limit).toBe(2)
+    expect([...first.lines, ...second.lines, ...third.lines].map((item) => item.bookmarkId)).toEqual(['early', 'hundred', 'tail', 'far', 'late'])
+    expect(pageSectionHighlights(lines, 'category', '未分类', 0, 10_000).limit).toBe(sectionPageMax)
+    const many = Array.from({ length: 120 }, (_, index) => sectionLine({
+      bookmarkId: `m-${index}`,
+      bookId: index < 60 ? 'jia' : 'yi',
+      title: index < 60 ? '甲书' : '乙书',
+      chapterUid: index,
+      chapterIdx: index,
+      markText: index % 2 === 0 ? '但是这句接上文。' : '他把窗打开，夜里的风就这样进来了。',
+    }))
+    const categories = aggregateEncounters(many, 'category')
+    expect(categories).toEqual([{ key: '未分类', label: '未分类', bookCount: 2, lineCount: 120 }])
+    const head = pageSectionHighlights(many, 'category', '未分类', 0, 100)
+    const tail = pageSectionHighlights(many, 'category', '未分类', 100, 100)
+    const ids = [...head.lines, ...tail.lines].map((item) => item.bookmarkId)
+    expect(head.total).toBe(120)
+    expect(ids).toHaveLength(120)
+    expect(new Set(ids).size).toBe(120)
+    expect(tail.lines.some((item) => item.markText === '但是这句接上文。')).toBe(true)
   })
 })
+
+function listedIds(lines: Array<SectionLine & { markText: string }>, view: 'category' | 'group', section: string): string[] {
+  return pageSectionHighlights(lines, view, section, 0, 40).lines.map((item) => item.bookmarkId)
+}
+
+function sectionLine(patch: Partial<SectionLine> & Pick<SectionLine, 'bookmarkId'> & { markText: string }): SectionLine & { markText: string } {
+  return {
+    bookId: 'book',
+    title: '旧书',
+    chapterUid: 1,
+    chapterIdx: 1,
+    range: null,
+    finishReading: false,
+    progress: 20,
+    category: null,
+    groupNames: [],
+    ...patch,
+  }
+}

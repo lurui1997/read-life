@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { getEncounter, getPublicEncounter } from './api'
+import { getEncounter, getEncounterLines, getPublicEncounter, getPublicEncounterLines } from './api'
 import { CopyHighlightButton } from './CopyHighlightButton'
 import { encounterHref, encounterView, readingScope, sharedBookHref, type Encounter, type EncounterSection, type EncounterView, type ReadingScope } from '../shared/encounter'
 
@@ -21,6 +21,13 @@ const countPresets = [3, 5, 10, 20]
 const minCount = 1
 const maxCount = 50
 
+export type SectionPage = {
+  encounters: Encounter[]
+  total: number
+  loading: boolean
+  error: string
+}
+
 export function EncounterPage({
   libraryVersion,
   shareToken,
@@ -30,6 +37,7 @@ export function EncounterPage({
 }) {
   const [encounters, setEncounters] = useState<Encounter[] | null>(null)
   const [sections, setSections] = useState<EncounterSection[] | null>(null)
+  const [pages, setPages] = useState<Record<string, SectionPage>>({})
   const [open, setOpen] = useState<string[]>([])
   const [count, setCount] = useState(readCount)
   const [scope, setScope] = useState(readScope)
@@ -37,41 +45,120 @@ export function EncounterPage({
   const [custom, setCustom] = useState(() => !countPresets.includes(readCount()))
   const [draft, setDraft] = useState(() => String(readCount()))
   const [error, setError] = useState('')
-  const ticket = useRef(0)
+  const epoch = useRef(0)
+  const inflight = useRef(new Set<string>())
+  const pagesRef = useRef(pages)
   const customInput = useRef<HTMLInputElement>(null)
   const focusCustom = useRef(false)
+  pagesRef.current = pages
 
-  const load = useCallback((exclude: string[], nextCount: number, nextScope: ReadingScope, nextView: EncounterView, scroll = false) => {
-    const mine = ++ticket.current
+  const loadFlat = useCallback((exclude: string[], nextCount: number, nextScope: ReadingScope, scroll: boolean, mine: number) => {
     setError('')
     const request = shareToken
-      ? getPublicEncounter(shareToken, exclude, nextCount, nextScope, nextView)
-      : getEncounter(exclude, nextCount, nextScope, nextView)
+      ? getPublicEncounter(shareToken, exclude, nextCount, nextScope, 'flat')
+      : getEncounter(exclude, nextCount, nextScope, 'flat')
     void request
       .then((next) => {
-        if (mine !== ticket.current) return
+        if (mine !== epoch.current || !('encounters' in next)) return
         flushSync(() => {
-          if ('sections' in next) {
-            setEncounters(null)
-            setSections(next.sections)
-            setOpen((current) => current.filter((key) => next.sections.some((section) => section.key === key)))
-          } else {
-            setSections(null)
-            setEncounters(next.encounters)
-          }
+          setSections(null)
+          setEncounters(next.encounters)
         })
         if (scroll) window.scrollTo({ top: 0, behavior: 'auto' })
       })
       .catch((reason: Error) => {
-        if (mine === ticket.current) setError(reason.message)
+        if (mine === epoch.current) setError(reason.message)
       })
   }, [shareToken])
 
+  const fetchLines = useCallback((key: string, offset: number, mine: number) => {
+    if (view === 'flat') return
+    const token = `${mine}:${view}:${key}:${offset}`
+    if (inflight.current.has(token)) return
+    inflight.current.add(token)
+    setPages((current) => {
+      const prev = current[key]
+      return {
+        ...current,
+        [key]: {
+          encounters: offset === 0 ? [] : (prev?.encounters ?? []),
+          total: prev?.total ?? 0,
+          loading: true,
+          error: '',
+        },
+      }
+    })
+    const request = shareToken
+      ? getPublicEncounterLines(shareToken, key, scope, view, offset)
+      : getEncounterLines(key, scope, view, offset)
+    void request
+      .then((page) => {
+        if (mine !== epoch.current) return
+        setPages((current) => {
+          const prev = current[key]
+          const encounters = offset === 0 ? page.encounters : [...(prev?.encounters ?? []), ...page.encounters]
+          return { ...current, [key]: { encounters, total: page.total, loading: false, error: '' } }
+        })
+      })
+      .catch((reason: Error) => {
+        if (mine !== epoch.current) return
+        setPages((current) => {
+          const prev = current[key]
+          return {
+            ...current,
+            [key]: {
+              encounters: prev?.encounters ?? [],
+              total: prev?.total ?? 0,
+              loading: false,
+              error: reason.message,
+            },
+          }
+        })
+      })
+      .finally(() => {
+        inflight.current.delete(token)
+      })
+  }, [scope, shareToken, view])
+
   useEffect(() => {
+    if (view !== 'flat') return
     setEncounters(null)
     setSections(null)
-    load([], count, scope, view)
-  }, [libraryVersion, count, scope, view, load])
+    setPages({})
+    loadFlat([], count, scope, false, ++epoch.current)
+  }, [libraryVersion, count, scope, view, loadFlat])
+
+  useEffect(() => {
+    if (view === 'flat') return
+    setEncounters(null)
+    setSections(null)
+    setPages({})
+    const mine = ++epoch.current
+    setError('')
+    const request = shareToken
+      ? getPublicEncounter(shareToken, [], 3, scope, view)
+      : getEncounter([], 3, scope, view)
+    void request
+      .then((next) => {
+        if (mine !== epoch.current || !('sections' in next)) return
+        setSections(next.sections)
+        setOpen((current) => current.filter((key) => next.sections.some((section) => section.key === key)))
+      })
+      .catch((reason: Error) => {
+        if (mine === epoch.current) setError(reason.message)
+      })
+  }, [libraryVersion, scope, shareToken, view])
+
+  useEffect(() => {
+    if (view === 'flat' || !sections) return
+    const mine = epoch.current
+    for (const key of open) {
+      if (!sections.some((section) => section.key === key)) continue
+      const existing = pagesRef.current[key]
+      if (existing && (existing.loading || existing.error || existing.encounters.length > 0 || existing.total > 0)) continue
+      fetchLines(key, 0, mine)
+    }
+  }, [fetchLines, open, sections, view])
 
   useEffect(() => {
     setDraft(String(count))
@@ -85,11 +172,12 @@ export function EncounterPage({
   }, [custom])
 
   const refresh = useCallback(() => {
-    const shown = encounters ?? sections?.flatMap((section) => section.encounters) ?? []
-    load(shown.map((item) => item.bookmarkId), count, scope, view, true)
-  }, [count, encounters, load, scope, sections, view])
+    if (view !== 'flat') return
+    loadFlat((encounters ?? []).map((item) => item.bookmarkId), count, scope, true, ++epoch.current)
+  }, [count, encounters, loadFlat, scope, view])
 
   useEffect(() => {
+    if (view !== 'flat') return
     function onKey(event: KeyboardEvent) {
       if (event.key !== 'r' && event.key !== 'R') return
       if (event.metaKey || event.ctrlKey || event.altKey) return
@@ -100,7 +188,7 @@ export function EncounterPage({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [refresh])
+  }, [refresh, view])
 
   function changeCount(next: number) {
     const clamped = Math.min(maxCount, Math.max(minCount, next))
@@ -150,7 +238,22 @@ export function EncounterPage({
   }
 
   function toggleSection(key: string) {
+    const opening = !open.includes(key)
     setOpen((current) => current.includes(key) ? current.filter((item) => item !== key) : [...current, key])
+    const page = pagesRef.current[key]
+    if (opening && page?.error && page.encounters.length === 0) {
+      setPages((current) => {
+        const next = { ...current }
+        delete next[key]
+        return next
+      })
+    }
+  }
+
+  function loadMore(key: string) {
+    const page = pages[key]
+    if (!page || page.loading || page.encounters.length >= page.total) return
+    fetchLines(key, page.encounters.length, epoch.current)
   }
 
   const waiting = encounters == null && sections == null && !error
@@ -158,7 +261,7 @@ export function EncounterPage({
   const groupedEmpty = view !== 'flat' && sections?.length === 0
 
   return (
-    <section className="encounter-page" aria-label="随机划线">
+    <section className="encounter-page" aria-label="划线">
       <div className="encounter-scopes" role="group" aria-label="划线范围">
         {scopes.map((item) => (
           <button key={item.id} type="button" aria-pressed={scope === item.id} onClick={() => chooseScope(item.id)}>
@@ -174,58 +277,112 @@ export function EncounterPage({
         ))}
       </div>
       {error ? <p className="error">{error}</p> : null}
-      {waiting ? <p className="state-message">正在抽出…</p> : null}
-      {flatEmpty || groupedEmpty ? <p className="state-message">{emptyCopy(scope, view)}</p> : null}
+      {waiting ? <p className="state-message">{view === 'flat' ? '正在抽出…' : '正在列出…'}</p> : null}
+      {flatEmpty || groupedEmpty ? <p className="state-message">{encounterEmptyCopy(scope, view)}</p> : null}
       {view === 'flat' && encounters && encounters.length > 0 ? <EncounterList lines={encounters} shareToken={shareToken} /> : null}
       {view !== 'flat' && sections && sections.length > 0 ? (
-        <div className="encounter-sections">
-          {sections.map((section) => {
-            const expanded = open.includes(section.key)
-            return (
-              <section key={section.key} className="encounter-section">
-                <button type="button" className={expanded ? 'encounter-section-head open' : 'encounter-section-head'} aria-expanded={expanded} onClick={() => toggleSection(section.key)}>
-                  <span>{section.label}</span>
-                  <span className="section-count">{section.bookCount} 本 · {section.lineCount} 条</span>
-                </button>
-                {expanded && section.encounters.length > 0 ? <EncounterList lines={section.encounters} shareToken={shareToken} /> : null}
-                {expanded && section.encounters.length === 0 ? <p className="state-message">这里还没有可以单独成句的划线。</p> : null}
-              </section>
-            )
-          })}
+        <EncounterSections
+          sections={sections}
+          open={open}
+          pages={pages}
+          shareToken={shareToken}
+          onToggle={toggleSection}
+          onMore={loadMore}
+        />
+      ) : null}
+      {view === 'flat' ? (
+        <div className="encounter-tools">
+          <button type="button" className="encounter-refresh" aria-keyshortcuts="r" onClick={refresh}>
+            重新随机
+          </button>
+          <label className="encounter-count">
+            <select aria-label="每次条数" value={custom ? 'custom' : String(count)} onChange={(event) => chooseCount(event.target.value)}>
+              {countPresets.map((preset) => (
+                <option key={preset} value={preset}>{preset} 条</option>
+              ))}
+              <option value="custom">自定义</option>
+            </select>
+            {custom ? (
+              <input
+                ref={customInput}
+                type="number"
+                inputMode="numeric"
+                min={minCount}
+                max={maxCount}
+                aria-label="自定义条数"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                onBlur={commitDraft}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter') return
+                  event.preventDefault()
+                  commitDraft()
+                }}
+              />
+            ) : null}
+          </label>
         </div>
       ) : null}
-      <div className="encounter-tools">
-        <button type="button" className="encounter-refresh" aria-keyshortcuts="r" onClick={refresh}>
-          重新随机
-        </button>
-        <label className="encounter-count">
-          <select aria-label="每次条数" value={custom ? 'custom' : String(count)} onChange={(event) => chooseCount(event.target.value)}>
-            {countPresets.map((preset) => (
-              <option key={preset} value={preset}>{preset} 条</option>
-            ))}
-            <option value="custom">自定义</option>
-          </select>
-          {custom ? (
-            <input
-              ref={customInput}
-              type="number"
-              inputMode="numeric"
-              min={minCount}
-              max={maxCount}
-              aria-label="自定义条数"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onBlur={commitDraft}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter') return
-                event.preventDefault()
-                commitDraft()
-              }}
-            />
-          ) : null}
-        </label>
-      </div>
     </section>
+  )
+}
+
+export function EncounterSections({
+  sections,
+  open,
+  pages,
+  shareToken,
+  onToggle,
+  onMore,
+}: {
+  sections: EncounterSection[]
+  open: string[]
+  pages: Record<string, SectionPage>
+  shareToken?: string
+  onToggle: (key: string) => void
+  onMore: (key: string) => void
+}) {
+  return (
+    <div className="encounter-sections">
+      {sections.map((section) => {
+        const expanded = open.includes(section.key)
+        return (
+          <section key={section.key} className="encounter-section">
+            <button type="button" className={expanded ? 'encounter-section-head open' : 'encounter-section-head'} aria-expanded={expanded} onClick={() => onToggle(section.key)}>
+              <span>{section.label}</span>
+              <span className="section-count">{section.bookCount} 本 · {section.lineCount} 条</span>
+            </button>
+            {expanded ? <SectionBody page={pages[section.key]} shareToken={shareToken} onMore={() => onMore(section.key)} /> : null}
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
+function SectionBody({
+  page,
+  shareToken,
+  onMore,
+}: {
+  page: SectionPage | undefined
+  shareToken?: string
+  onMore: () => void
+}) {
+  if (!page || (page.loading && page.encounters.length === 0)) return <p className="state-message">正在列出…</p>
+  if (page.error && page.encounters.length === 0) return <p className="error">{page.error}</p>
+  if (page.encounters.length === 0) return <p className="state-message">这里还没有划线。</p>
+  const rest = page.total - page.encounters.length
+  return (
+    <>
+      <EncounterList lines={page.encounters} shareToken={shareToken} />
+      {page.error ? <p className="error">{page.error}</p> : null}
+      {rest > 0 ? (
+        <button type="button" className="encounter-more" onClick={onMore} disabled={page.loading}>
+          {page.loading ? '正在列出…' : `还有 ${rest} 条`}
+        </button>
+      ) : null}
+    </>
   )
 }
 
@@ -266,10 +423,9 @@ function readScope(): ReadingScope {
   }
 }
 
-function emptyCopy(scope: ReadingScope, view: EncounterView): string {
+export function encounterEmptyCopy(scope: ReadingScope, view: EncounterView): string {
   const where = scope === 'finished' ? '已读完的书里，' : scope === 'reading' ? '进行中的书里，' : ''
-  if (view === 'group') return `${where}还没有可以按分组单独成句的划线。`
-  if (view === 'category') return `${where}还没有可以按分类单独成句的划线。`
+  if (view !== 'flat') return `${where}还没有划线。`
   if (where) return `${where}还没有可以单独成句的划线。`
   return '还没有可以单独成句的划线。'
 }
