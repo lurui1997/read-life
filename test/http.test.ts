@@ -202,8 +202,12 @@ describe('开屏一句', () => {
         markText: '他把窗打开，夜里的风就这样进来了。',
       }],
     })
-    const grouped = await (await app.request('/api/encounter?view=group&count=10')).json() as { sections: Array<{ key: string; encounters: Array<{ bookmarkId: string }> }> }
-    expect(grouped.sections.find((section) => section.key === '未分组')?.encounters.map((item) => item.bookmarkId).sort()).toEqual(['fresh', 'line'])
+    const grouped = await (await app.request('/api/encounter?view=group&count=10')).json() as { sections: Array<{ key: string; lineCount: number; bookCount: number }> }
+    expect(grouped.sections.find((section) => section.key === '未分组')).toMatchObject({ lineCount: 3, bookCount: 2 })
+    const lines = await (await app.request(`/api/encounter/lines?view=group&section=${encodeURIComponent('未分组')}`)).json() as { total: number; encounters: Array<{ bookmarkId: string; markText: string }> }
+    expect(lines.total).toBe(3)
+    expect(lines.encounters.map((item) => item.bookmarkId)).toEqual(['line', 'frag', 'fresh'])
+    expect(lines.encounters.map((item) => item.markText)).toContain('但是这句接上文。')
     db.close()
   })
 
@@ -248,6 +252,13 @@ describe('开屏一句', () => {
     expect(await ids('reading')).toEqual(['open-line'])
     expect(await ids('all')).toEqual(['done-line', 'new-line', 'open-line'])
     expect(await ids('nope')).toEqual(['done-line', 'new-line', 'open-line'])
+    const sectionIds = async (scope: string) => {
+      const body = await (await app.request(`/api/encounter/lines?view=category&scope=${scope}&section=${encodeURIComponent('未分类')}`)).json() as { total: number; encounters: Array<{ bookmarkId: string }> }
+      return { total: body.total, ids: body.encounters.map((item) => item.bookmarkId).sort() }
+    }
+    expect(await sectionIds('finished')).toEqual({ total: 1, ids: ['done-line'] })
+    expect(await sectionIds('reading')).toEqual({ total: 1, ids: ['open-line'] })
+    expect(await sectionIds('all')).toEqual({ total: 3, ids: ['done-line', 'new-line', 'open-line'] })
     const again = await app.request('/api/encounter', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -276,19 +287,35 @@ describe('开屏一句', () => {
     ])
     db.replaceArchiveGroups([{ name: '枕边', bookIds: ['lit'] }])
     const app = createApp({ db, createClient: () => fakeWeread({}) })
-    const categories = await (await app.request('/api/encounter?view=category&count=1')).json() as { sections: Array<{ key: string; lineCount: number; encounters: Array<{ bookmarkId: string }> }> }
-    expect(categories.sections.map((section) => [section.key, section.lineCount, section.encounters.length])).toEqual([
+    const indexText = await (await app.request('/api/encounter?view=category&count=1')).text()
+    expect(indexText).not.toContain(line)
+    expect(indexText).not.toContain('但是这句接上文。')
+    const categories = JSON.parse(indexText) as { sections: Array<{ key: string; lineCount: number; bookCount: number }> }
+    expect(categories.sections.map((section) => [section.key, section.lineCount, section.bookCount])).toEqual([
       ['文学', 3, 1],
       ['历史', 1, 1],
     ])
-    const groups = await (await app.request('/api/encounter?view=group&count=5')).json() as { sections: Array<{ key: string; encounters: Array<{ bookmarkId: string }> }> }
-    expect(groups.sections.map((section) => [section.key, section.encounters.map((item) => item.bookmarkId).sort()])).toEqual([
-      ['枕边', ['lit-a', 'lit-b']],
-      ['未分组', ['his-a']],
+    const literature = await (await app.request(`/api/encounter/lines?view=category&section=${encodeURIComponent('文学')}`)).json() as { total: number; encounters: Array<{ bookmarkId: string }> }
+    expect(literature.total).toBe(3)
+    expect(literature.encounters.map((item) => item.bookmarkId)).toEqual(['lit-a', 'lit-b', 'lit-short'])
+    const history = await (await app.request(`/api/encounter/lines?view=category&section=${encodeURIComponent('历史')}&scope=all`)).json() as { total: number; encounters: Array<{ bookmarkId: string }> }
+    expect(history.total).toBe(1)
+    expect(history.encounters.map((item) => item.bookmarkId)).toEqual(['his-a'])
+    const groups = await (await app.request('/api/encounter?view=group&count=5')).json() as { sections: Array<{ key: string; lineCount: number }> }
+    expect(groups.sections.map((section) => [section.key, section.lineCount])).toEqual([
+      ['枕边', 3],
+      ['未分组', 1],
     ])
+    const bedside = await (await app.request(`/api/encounter/lines?view=group&section=${encodeURIComponent('枕边')}&limit=2&offset=0`)).json() as { total: number; limit: number; encounters: Array<{ bookmarkId: string }> }
+    const bedsideRest = await (await app.request(`/api/encounter/lines?view=group&section=${encodeURIComponent('枕边')}&limit=2&offset=2`)).json() as { encounters: Array<{ bookmarkId: string }> }
+    expect(bedside.total).toBe(3)
+    expect(bedside.limit).toBe(2)
+    expect([...bedside.encounters, ...bedsideRest.encounters].map((item) => item.bookmarkId)).toEqual(['lit-a', 'lit-b', 'lit-short'])
     const flat = await (await app.request('/api/encounter?count=10')).json() as { encounters: unknown[]; sections?: unknown }
     expect(flat.encounters).toHaveLength(3)
     expect(flat.sections).toBeUndefined()
+    expect((await app.request('/api/encounter/lines?view=flat&section=文学')).status).toBe(400)
+    expect((await app.request('/api/encounter/lines?view=category')).status).toBe(400)
     db.close()
   })
 
@@ -336,8 +363,9 @@ describe('分享书架', () => {
       readUpdateTime: localTimestamp(2024),
       category: '个人成长-认知思维',
     }, 'owner')
-    db.replaceHighlights('1', 1, [{ chapterUid: 1, chapterIdx: 1, title: '章' }], [
-      { bookmarkId: 'h1', chapterUid: 1, markText: mark, range: null },
+    db.replaceHighlights('1', 2, [{ chapterUid: 1, chapterIdx: 1, title: '章' }], [
+      { bookmarkId: 'h1', chapterUid: 1, markText: mark, range: '1-8' },
+      { bookmarkId: 'h2', chapterUid: 1, markText: '但是这句接上文。', range: '20-30' },
     ], 'owner')
     db.upsertShelfBook({
       bookId: 'secret',
@@ -365,10 +393,16 @@ describe('分享书架', () => {
     const lines = await app.request('/api/public/shelves/tok/encounter?count=1')
     expect(lines.status).toBe(200)
     expect((await lines.json() as { encounters: Array<{ bookmarkId: string }> }).encounters[0]?.bookmarkId).toBe('h1')
+    const section = await app.request(`/api/public/shelves/tok/encounter/lines?view=category&section=${encodeURIComponent('个人成长')}`)
+    expect(section.status).toBe(200)
+    expect((await section.json() as { total: number; encounters: Array<{ bookmarkId: string }> }).encounters.map((item) => item.bookmarkId)).toEqual(['h1', 'h2'])
+    const lockedLines = await app.request('/api/encounter/lines?view=category&section=个人成长')
+    expect(lockedLines.status).toBe(401)
 
     db.disableShare('owner')
     expect((await app.request('/api/public/shelves/tok/map')).status).toBe(404)
     expect((await app.request('/api/public/shelves/tok/encounter')).status).toBe(404)
+    expect((await app.request('/api/public/shelves/tok/encounter/lines?view=category&section=个人成长')).status).toBe(404)
     db.close()
   })
 })

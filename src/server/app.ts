@@ -12,7 +12,7 @@ import { runSync } from './sync'
 import { WereadError, type WereadClient } from './weread'
 import { createWereadLogin } from './weread-login'
 import { wereadReaderUrl } from './weread-url'
-import { aggregateEncounters, encounterView, inReadingScope, pickEncounters, readingScope } from '../shared/encounter'
+import { aggregateEncounters, encounterView, inReadingScope, pageSectionHighlights, pickEncounters, readingScope, sectionPageSize, sectionPageWindow, type Encounter } from '../shared/encounter'
 import { calendarYear } from '../shared/review'
 import { createReviewDraft, editReviewDraft, presentDraft, readDraftEdit, readNewDraft, reviewBoard } from './review'
 import { HANDBOOK_BOOK_LIMIT, handbookBookIds } from '../shared/handbook'
@@ -391,6 +391,14 @@ export function createApp(options: AppOptions) {
     return c.json(detail)
   })
 
+  app.get('/api/public/shelves/:token/encounter/lines', (c) => {
+    const ownerId = db.findEnabledShare(c.req.param('token'))
+    if (!ownerId) return c.json({ error: '分享已关闭' }, 404)
+    const drawn = drawSectionLines(db, ownerId, c.req.query('scope'), c.req.query('view'), c.req.query('section'), c.req.query('offset'), c.req.query('limit'))
+    if ('error' in drawn) return c.json({ error: drawn.error }, 400)
+    return c.json(drawn)
+  })
+
   app.get('/api/public/shelves/:token/encounter', (c) => {
     const ownerId = db.findEnabledShare(c.req.param('token'))
     if (!ownerId) return c.json({ error: '分享已关闭' }, 404)
@@ -480,6 +488,12 @@ export function createApp(options: AppOptions) {
   })
 
   app.get('/api/map', (c) => c.json({ books: db.listMapBooks(c.get('userId')) }))
+
+  app.get('/api/encounter/lines', (c) => {
+    const drawn = drawSectionLines(db, c.get('userId'), c.req.query('scope'), c.req.query('view'), c.req.query('section'), c.req.query('offset'), c.req.query('limit'))
+    if ('error' in drawn) return c.json({ error: drawn.error }, 400)
+    return c.json(drawn)
+  })
 
   app.get('/api/encounter', (c) => {
     return c.json(drawEncounters(db, c.get('userId'), c.req.query('count'), c.req.query('scope'), c.req.query('view'), c.req.query('exclude')))
@@ -679,14 +693,50 @@ function encounterCount(raw: string | undefined): number {
 function drawEncounters(db: AppDatabase, userId: string, countRaw: string | undefined, scopeRaw: string | undefined, viewRaw: string | undefined, excludeRaw: string | string[] | undefined) {
   const chosen = readingScope(scopeRaw)
   const view = encounterView(viewRaw)
-  const exclude = excludeSet(excludeRaw)
-  const count = encounterCount(countRaw)
-  const now = new Date()
-  const lines = db.listHighlightLines(userId).filter((line) => inReadingScope(line, chosen))
-  if (view === 'flat') return { encounters: pickEncounters(lines, now, count, Math.random, exclude) }
+  if (view === 'flat') {
+    const exclude = excludeSet(excludeRaw)
+    const count = encounterCount(countRaw)
+    const lines = db.listHighlightLines(userId).filter((line) => inReadingScope(line, chosen))
+    return { encounters: pickEncounters(lines, new Date(), count, Math.random, exclude) }
+  }
+  return { sections: aggregateEncounters(sectionLines(db, userId, chosen), view) }
+}
+
+function drawSectionLines(
+  db: AppDatabase,
+  userId: string,
+  scopeRaw: string | undefined,
+  viewRaw: string | undefined,
+  sectionRaw: string | undefined,
+  offsetRaw: string | undefined,
+  limitRaw: string | undefined,
+): { error: string } | { encounters: Encounter[]; total: number; offset: number; limit: number } {
+  const view = encounterView(viewRaw)
+  if (view === 'flat') return { error: '随机划线没有这一栏' }
+  const section = sectionRaw?.trim() ?? ''
+  if (!section) return { error: '缺少这一栏' }
+  const window = sectionPageWindow(offsetRaw === undefined ? 0 : Number(offsetRaw), limitRaw === undefined ? sectionPageSize : Number(limitRaw))
+  const page = pageSectionHighlights(sectionLines(db, userId, readingScope(scopeRaw)), view, section, window.offset, window.limit)
+  const marks = db.listHighlightMarks(userId, page.lines.map((line) => line.bookmarkId))
+  return {
+    encounters: page.lines.map((line) => ({
+      bookmarkId: line.bookmarkId,
+      bookId: line.bookId,
+      title: line.title,
+      chapterUid: line.chapterUid,
+      markText: (marks.get(line.bookmarkId) ?? '').trim(),
+    })),
+    total: page.total,
+    offset: page.offset,
+    limit: page.limit,
+  }
+}
+
+function sectionLines(db: AppDatabase, userId: string, scope: ReturnType<typeof readingScope>) {
   const names = groupNamesByBook(db.listArchiveGroups(userId))
-  const sourced = lines.map((line) => ({ ...line, groupNames: names.get(line.bookId) ?? [] }))
-  return { sections: aggregateEncounters(sourced, view, now, count, Math.random, exclude) }
+  return db.listEncounterSources(userId)
+    .filter((line) => inReadingScope(line, scope))
+    .map((line) => ({ ...line, groupNames: names.get(line.bookId) ?? [] }))
 }
 
 function parseReviewYear(raw: string | undefined): number | null {

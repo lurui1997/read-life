@@ -1031,6 +1031,24 @@ button:disabled {
   padding-bottom: 8px;
 }
 
+.encounter-more {
+  border: 0;
+  background: transparent;
+  padding: 4px 0 16px;
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  color: var(--accent-deep);
+  cursor: pointer;
+}
+
+.encounter-more:hover {
+  color: var(--accent);
+}
+
+.encounter-more:disabled {
+  cursor: default;
+}
+
 .encounter-list {
   margin: 0;
   padding: 0;
@@ -2464,6 +2482,7 @@ button:disabled {
   .encounter-scopes button,
   .encounter-section-head,
   .encounter-refresh,
+  .encounter-more,
   .encounter-count select,
   .encounter-count input {
     min-height: 44px;

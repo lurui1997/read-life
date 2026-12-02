@@ -1,4 +1,4 @@
-import type { Encounter, EncounterSection, EncounterView, ReadingScope } from '../shared/encounter'
+import { sectionPageSize, type Encounter, type EncounterSection, type EncounterView, type ReadingScope } from '../shared/encounter'
 import type { ReviewQuote, ReviewThemeGroup } from '../shared/review'
 import type { MapQuote, MapSourceBook } from '../shared/reading-map'
 import type { BookDetail, BooksResponse, SyncStatus } from '../shared/types'
@@ -67,6 +67,23 @@ export type EncounterBoard =
 
 export function getEncounter(exclude: string[] = [], count = 3, scope: ReadingScope = 'all', view: EncounterView = 'flat') {
   return requestEncounter('/api/encounter', exclude, count, scope, view)
+}
+
+export type EncounterLines = {
+  encounters: Encounter[]
+  total: number
+  offset: number
+  limit: number
+}
+
+export function getEncounterLines(
+  section: string,
+  scope: ReadingScope = 'all',
+  view: Exclude<EncounterView, 'flat'> = 'category',
+  offset = 0,
+  limit = sectionPageSize,
+) {
+  return requestLines('/api/encounter/lines', section, scope, view, offset, limit)
 }
 
 export type AuthMe = {
@@ -141,6 +158,17 @@ export function getPublicEncounter(token: string, exclude: string[] = [], count 
   return requestEncounter(`/api/public/shelves/${encodeURIComponent(token)}/encounter`, exclude, count, scope, view)
 }
 
+export function getPublicEncounterLines(
+  token: string,
+  section: string,
+  scope: ReadingScope = 'all',
+  view: Exclude<EncounterView, 'flat'> = 'category',
+  offset = 0,
+  limit = sectionPageSize,
+) {
+  return requestLines(`/api/public/shelves/${encodeURIComponent(token)}/encounter/lines`, section, scope, view, offset, limit)
+}
+
 function requestEncounter(path: string, exclude: string[], count: number, scope: ReadingScope, view: EncounterView) {
   if (exclude.length === 0) {
     const params = new URLSearchParams({ count: String(count) })
@@ -152,6 +180,24 @@ function requestEncounter(path: string, exclude: string[], count: number, scope:
     method: 'POST',
     body: JSON.stringify({ count, scope, view, exclude }),
   })
+}
+
+function requestLines(
+  path: string,
+  section: string,
+  scope: ReadingScope,
+  view: Exclude<EncounterView, 'flat'>,
+  offset: number,
+  limit: number,
+) {
+  const params = new URLSearchParams({
+    view,
+    section,
+    offset: String(offset),
+    limit: String(limit),
+  })
+  if (scope !== 'all') params.set('scope', scope)
+  return request<EncounterLines>(`${path}?${params}`)
 }
 
 export type HandbookChapter = {
