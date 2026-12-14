@@ -1175,6 +1175,7 @@ button:disabled {
 .encounter > .copy-highlight {
   grid-column: 2;
   grid-row: 2;
+  line-height: inherit;
 }
 
 .copy-highlight {
