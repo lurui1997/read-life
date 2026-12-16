@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { getEncounter, getEncounterLines, getPublicEncounter, getPublicEncounterLines } from './api'
 import { CopyHighlightButton } from './CopyHighlightButton'
@@ -41,6 +41,9 @@ export function EncounterPage({
   const [pages, setPages] = useState<Record<string, SectionPage>>({})
   const [open, setOpen] = useState<string[]>([])
   const [subs, setSubs] = useState<Record<string, string>>({})
+  const [sampleKey, setSampleKey] = useState<string | null>(null)
+  const [sampleLines, setSampleLines] = useState<Encounter[] | null>(null)
+  const [sampleError, setSampleError] = useState('')
   const [count, setCount] = useState(readCount)
   const [scope, setScope] = useState(readScope)
   const [view, setView] = useState(readView)
@@ -52,6 +55,7 @@ export function EncounterPage({
   const pagesRef = useRef(pages)
   const subsRef = useRef(subs)
   const subGen = useRef<Record<string, number>>({})
+  const sampleEpoch = useRef(0)
   const customInput = useRef<HTMLInputElement>(null)
   const focusCustom = useRef(false)
   pagesRef.current = pages
@@ -75,6 +79,24 @@ export function EncounterPage({
         if (mine === epoch.current) setError(reason.message)
       })
   }, [shareToken])
+
+  const loadSample = useCallback((key: string, exclude: string[], sub: string) => {
+    const mine = ++sampleEpoch.current
+    setSampleError('')
+    setSampleLines(null)
+    const request = shareToken
+      ? getPublicEncounter(shareToken, exclude, count, scope, 'flat', key, sub)
+      : getEncounter(exclude, count, scope, 'flat', key, sub)
+    void request
+      .then((next) => {
+        if (mine !== sampleEpoch.current || !('encounters' in next)) return
+        setSampleLines(next.encounters)
+      })
+      .catch((reason: Error) => {
+        if (mine !== sampleEpoch.current) return
+        setSampleError(reason.message)
+      })
+  }, [count, scope, shareToken])
 
   const fetchLines = useCallback((key: string, offset: number, mine: number, sub?: string) => {
     if (view === 'flat') return
@@ -173,6 +195,20 @@ export function EncounterPage({
     }
   }, [fetchLines, open, sections, subs, view])
 
+  const sampleSub = sampleKey ? (subs[sampleKey] ?? '全部') : '全部'
+  useEffect(() => {
+    if (view !== 'category' || !sampleKey) return
+    loadSample(sampleKey, [], sampleSub)
+  }, [libraryVersion, loadSample, sampleKey, sampleSub, view])
+
+  useEffect(() => {
+    if (view === 'category') return
+    sampleEpoch.current += 1
+    setSampleKey(null)
+    setSampleLines(null)
+    setSampleError('')
+  }, [view])
+
   useEffect(() => {
     setDraft(String(count))
   }, [count])
@@ -185,12 +221,16 @@ export function EncounterPage({
   }, [custom])
 
   const refresh = useCallback(() => {
+    if (view === 'category' && sampleKey) {
+      loadSample(sampleKey, (sampleLines ?? []).map((item) => item.bookmarkId), subsRef.current[sampleKey] ?? '全部')
+      return
+    }
     if (view !== 'flat') return
     loadFlat((encounters ?? []).map((item) => item.bookmarkId), count, scope, true, ++epoch.current)
-  }, [count, encounters, loadFlat, scope, view])
+  }, [count, encounters, loadFlat, loadSample, sampleKey, sampleLines, scope, view])
 
   useEffect(() => {
-    if (view !== 'flat') return
+    if (view !== 'flat' && !(view === 'category' && sampleKey)) return
     function onKey(event: KeyboardEvent) {
       if (event.key !== 'r' && event.key !== 'R') return
       if (event.metaKey || event.ctrlKey || event.altKey) return
@@ -201,7 +241,7 @@ export function EncounterPage({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [refresh, view])
+  }, [refresh, sampleKey, view])
 
   function changeCount(next: number) {
     const clamped = Math.min(maxCount, Math.max(minCount, next))
@@ -253,6 +293,12 @@ export function EncounterPage({
   function toggleSection(key: string) {
     const opening = !open.includes(key)
     setOpen((current) => current.includes(key) ? current.filter((item) => item !== key) : [...current, key])
+    if (!opening && key === sampleKey) {
+      sampleEpoch.current += 1
+      setSampleKey(null)
+      setSampleLines(null)
+      setSampleError('')
+    }
     const page = pagesRef.current[key]
     if (opening && page?.error && page.encounters.length === 0) {
       setPages((current) => {
@@ -275,6 +321,18 @@ export function EncounterPage({
       delete next[key]
       return next
     })
+  }
+
+  function toggleSample(key: string) {
+    setSampleError('')
+    if (sampleKey === key) {
+      sampleEpoch.current += 1
+      setSampleKey(null)
+      setSampleLines(null)
+      return
+    }
+    setSampleLines(null)
+    setSampleKey(key)
   }
 
   function loadMore(key: string) {
@@ -317,43 +375,57 @@ export function EncounterPage({
           onToggle={toggleSection}
           onMore={loadMore}
           onSub={chooseSub}
+          onSample={view === 'category' ? toggleSample : undefined}
+          sample={sampleKey ? { key: sampleKey, lines: sampleLines, error: sampleError, sub: subs[sampleKey] ?? '全部' } : null}
+          sampleTools={sampleKey ? drawTools(refresh) : undefined}
         />
       ) : null}
-      {view === 'flat' ? (
-        <div className="encounter-tools">
-          <button type="button" className="encounter-refresh" aria-keyshortcuts="r" onClick={refresh}>
-            重新随机
-          </button>
-          <label className="encounter-count">
-            <select aria-label="每次条数" value={custom ? 'custom' : String(count)} onChange={(event) => chooseCount(event.target.value)}>
-              {countPresets.map((preset) => (
-                <option key={preset} value={preset}>{preset} 条</option>
-              ))}
-              <option value="custom">自定义</option>
-            </select>
-            {custom ? (
-              <input
-                ref={customInput}
-                type="number"
-                inputMode="numeric"
-                min={minCount}
-                max={maxCount}
-                aria-label="自定义条数"
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                onBlur={commitDraft}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Enter') return
-                  event.preventDefault()
-                  commitDraft()
-                }}
-              />
-            ) : null}
-          </label>
-        </div>
-      ) : null}
+      {view === 'flat' ? drawTools(refresh) : null}
     </section>
   )
+
+  function drawTools(onRefresh: () => void) {
+    return (
+      <div className="encounter-tools">
+        <button type="button" className="encounter-refresh" aria-keyshortcuts="r" onClick={onRefresh}>
+          重新随机
+        </button>
+        <label className="encounter-count">
+          <select aria-label="每次条数" value={custom ? 'custom' : String(count)} onChange={(event) => chooseCount(event.target.value)}>
+            {countPresets.map((preset) => (
+              <option key={preset} value={preset}>{preset} 条</option>
+            ))}
+            <option value="custom">自定义</option>
+          </select>
+          {custom ? (
+            <input
+              ref={customInput}
+              type="number"
+              inputMode="numeric"
+              min={minCount}
+              max={maxCount}
+              aria-label="自定义条数"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onBlur={commitDraft}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter') return
+                event.preventDefault()
+                commitDraft()
+              }}
+            />
+          ) : null}
+        </label>
+      </div>
+    )
+  }
+}
+
+export type SectionSample = {
+  key: string
+  lines: Encounter[] | null
+  error: string
+  sub: string
 }
 
 export function EncounterSections({
@@ -365,6 +437,9 @@ export function EncounterSections({
   onToggle,
   onMore,
   onSub,
+  onSample,
+  sample,
+  sampleTools,
 }: {
   sections: EncounterSection[]
   open: string[]
@@ -374,6 +449,9 @@ export function EncounterSections({
   onToggle: (key: string) => void
   onMore: (key: string) => void
   onSub?: (key: string, sub: string) => void
+  onSample?: (key: string) => void
+  sample?: SectionSample | null
+  sampleTools?: ReactNode
 }) {
   return (
     <div className="encounter-sections">
@@ -384,36 +462,76 @@ export function EncounterSections({
         const activeSub = expanded && selected !== '全部' ? tails.find((item) => item.label === selected) ?? null : null
         const bookCount = activeSub?.bookCount ?? section.bookCount
         const lineCount = activeSub?.lineCount ?? section.lineCount
+        const sampling = sample?.key === section.key
         return (
           <section key={section.key} className="encounter-section">
             <button type="button" className={expanded ? 'encounter-section-head open' : 'encounter-section-head'} aria-expanded={expanded} onClick={() => onToggle(section.key)}>
               <span>{section.label}</span>
               <span className="section-count">{bookCount} 本 · {lineCount} 条</span>
             </button>
-            {expanded && tails.length > 0 ? (
-              <div className="browse-filters encounter-subfilters" role="group" aria-label={`${section.label}的二级分类`}>
-                {['全部', ...tails.map((item) => item.label)].map((label) => {
-                  const pressed = selected === label
-                  return (
-                    <button
-                      key={label}
-                      type="button"
-                      className={pressed ? 'filter-chip active' : 'filter-chip'}
-                      aria-pressed={pressed}
-                      onClick={() => onSub?.(section.key, label)}
-                    >
-                      {label}
-                    </button>
-                  )
-                })}
+            {expanded && (tails.length > 0 || onSample) ? (
+              <div className="encounter-section-bar encounter-subfilters">
+                {tails.length > 0 ? (
+                  <div className="browse-filters" role="group" aria-label={`${section.label}的二级分类`}>
+                    {['全部', ...tails.map((item) => item.label)].map((label) => {
+                      const pressed = selected === label
+                      return (
+                        <button
+                          key={label}
+                          type="button"
+                          className={pressed ? 'filter-chip active' : 'filter-chip'}
+                          aria-pressed={pressed}
+                          onClick={() => onSub?.(section.key, label)}
+                        >
+                          {label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : null}
+                {onSample ? (
+                  <button type="button" className="encounter-refresh" aria-pressed={sampling} onClick={() => onSample(section.key)}>
+                    {sampling ? '看全部' : '随机看看'}
+                  </button>
+                ) : null}
               </div>
             ) : null}
-            {expanded ? <SectionBody page={pages[section.key]} shareToken={shareToken} onMore={() => onMore(section.key)} /> : null}
+            {expanded && sampling ? (
+              <SampleBody label={section.label} sample={sample} shareToken={shareToken} tools={sampleTools} />
+            ) : null}
+            {expanded && !sampling ? <SectionBody page={pages[section.key]} shareToken={shareToken} onMore={() => onMore(section.key)} /> : null}
           </section>
         )
       })}
     </div>
   )
+}
+
+function SampleBody({
+  label,
+  sample,
+  shareToken,
+  tools,
+}: {
+  label: string
+  sample: SectionSample
+  shareToken?: string
+  tools?: ReactNode
+}) {
+  if (sample.lines == null && !sample.error) return <p className="state-message">正在抽出…</p>
+  if (sample.error && sample.lines == null) return <p className="error">{sample.error}</p>
+  const lines = sample.lines ?? []
+  return (
+    <>
+      {lines.length === 0 ? <p className="state-message">{categorySampleEmpty(label, sample.sub)}</p> : <EncounterList lines={lines} shareToken={shareToken} />}
+      {tools}
+    </>
+  )
+}
+
+function categorySampleEmpty(label: string, sub: string): string {
+  const name = sub && sub !== '全部' ? sub : label
+  return `${name}里，还没有可以单独成句的划线。`
 }
 
 function SectionBody({

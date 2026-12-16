@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aggregateEncounters, inReadingScope, isForgotten, isStandaloneSentence, pageSectionHighlights, pickEncounters, readingScope, sectionPageMax, type EncounterCandidate, type SectionLine } from '../src/shared/encounter'
+import { aggregateEncounters, categoryPool, inReadingScope, isForgotten, isStandaloneSentence, pageSectionHighlights, pickEncounters, readingScope, sectionPageMax, type EncounterCandidate, type SectionLine } from '../src/shared/encounter'
 
 const now = new Date(2026, 8, 28, 12)
 
@@ -218,6 +218,25 @@ describe('还能独立读的划线', () => {
     expect(groups.every((section) => section.subs.length === 0)).toBe(true)
     expect(ids(lines, 'group', '枕边', '财经')).toEqual(['finance-a', 'finance-b', 'finance-space', 'novel'])
   })
+
+  it('随机池可以收在一级分类和已选的二级分类里，半句仍不进随机', () => {
+    const sentence = '他把窗打开，夜里的风就这样进来了。'
+    const another = '她把信收回抽屉，没有再提起这件事。'
+    const third = '他把地图折好，决定明天再出发。'
+    const rows = [
+      categorized({ bookmarkId: 'fin-a', bookId: 'rich', markText: sentence, category: '经济理财-财经' }),
+      categorized({ bookmarkId: 'fin-b', bookId: 'yacht', markText: another, category: ' 经济理财-财经 ' }),
+      categorized({ bookmarkId: 'frag', bookId: 'rich', markText: '但是这句接上文。', category: '经济理财-财经' }),
+      categorized({ bookmarkId: 'mgmt', bookId: 'mgmt', markText: third, category: '经济理财-管理' }),
+      categorized({ bookmarkId: 'novel', bookId: 'novel', markText: sentence, category: '文学-小说' }),
+    ]
+    const drawn = (section: string, sub?: string) => pickEncounters(categoryPool(rows, section, sub), now, 10, () => 0).map((item) => item.bookmarkId).sort()
+    expect(drawn('经济理财', '财经')).toEqual(['fin-a', 'fin-b'])
+    expect(drawn('经济理财', '全部')).toEqual(['fin-a', 'fin-b', 'mgmt'])
+    expect(drawn('经济理财')).toEqual(['fin-a', 'fin-b', 'mgmt'])
+    expect(drawn('')).toEqual(['fin-a', 'fin-b', 'mgmt', 'novel'])
+    expect(pageSectionHighlights(rows.map((row) => sectionLine(row)), 'category', '经济理财', 0, 10, '财经').lines.map((item) => item.bookmarkId)).toContain('frag')
+  })
 })
 
 function listedIds(lines: Array<SectionLine & { markText: string }>, view: 'category' | 'group', section: string): string[] {
@@ -226,6 +245,10 @@ function listedIds(lines: Array<SectionLine & { markText: string }>, view: 'cate
 
 function ids(lines: Array<SectionLine & { markText: string }>, view: 'category' | 'group', section: string, sub?: string): string[] {
   return pageSectionHighlights(lines, view, section, 0, 40, sub).lines.map((item) => item.bookmarkId).sort()
+}
+
+function categorized(patch: Partial<EncounterCandidate> & Pick<EncounterCandidate, 'bookmarkId' | 'markText'> & { category: string | null }): EncounterCandidate & { category: string | null } {
+  return { ...line(patch), category: patch.category }
 }
 
 function sectionLine(patch: Partial<SectionLine> & Pick<SectionLine, 'bookmarkId'> & { markText?: string }): SectionLine & { markText: string } {
