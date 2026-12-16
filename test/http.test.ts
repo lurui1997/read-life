@@ -316,6 +316,64 @@ describe('开屏一句', () => {
     expect(flat.sections).toBeUndefined()
     expect((await app.request('/api/encounter/lines?view=flat&section=文学')).status).toBe(400)
     expect((await app.request('/api/encounter/lines?view=category')).status).toBe(400)
+    const literatureSubs = categories.sections.find((section) => section.key === '文学') as { subs?: Array<{ label: string; bookCount: number; lineCount: number }> }
+    expect(literatureSubs.subs).toEqual([{ label: '小说', bookCount: 1, lineCount: 3 }])
+    expect((categories.sections.find((section) => section.key === '历史') as { subs?: unknown[] }).subs).toEqual([])
+    db.close()
+  })
+
+  it('划线分类可以按二级分类过滤，分组忽略这个参数', async () => {
+    const db = tempDb()
+    const ancient = Math.floor(Date.now() / 1000) - 400 * 86400
+    const line = '他把窗打开，夜里的风就这样进来了。'
+    db.upsertShelfBook(shelfBook({ bookId: 'rich', title: '富爸爸', readUpdateTime: ancient, category: '经济理财-财经' }))
+    db.upsertShelfBook(shelfBook({ bookId: 'yacht', title: '游艇', readUpdateTime: ancient, category: '经济理财-财经' }))
+    db.upsertShelfBook(shelfBook({ bookId: 'mgmt', title: '管理', readUpdateTime: ancient, category: '经济理财-管理' }))
+    db.upsertShelfBook(shelfBook({ bookId: 'plain', title: '总论', readUpdateTime: ancient, category: '经济理财' }))
+    db.upsertShelfBook(shelfBook({ bookId: 'novel', title: '小说', readUpdateTime: ancient, category: '文学-小说' }))
+    const chapter = [{ chapterUid: 1, chapterIdx: 1, title: '章' }]
+    db.replaceHighlights('rich', 2, chapter, [
+      { bookmarkId: 'rich-a', chapterUid: 1, markText: line, range: '1-8' },
+      { bookmarkId: 'rich-b', chapterUid: 1, markText: '她把信收回抽屉，没有再提起这件事。', range: '20-30' },
+    ])
+    db.replaceHighlights('yacht', 1, chapter, [
+      { bookmarkId: 'yacht-a', chapterUid: 1, markText: line, range: null },
+    ])
+    db.replaceHighlights('mgmt', 1, chapter, [
+      { bookmarkId: 'mgmt-a', chapterUid: 1, markText: line, range: null },
+    ])
+    db.replaceHighlights('plain', 1, chapter, [
+      { bookmarkId: 'plain-a', chapterUid: 1, markText: '但是这句接上文。', range: null },
+    ])
+    db.replaceHighlights('novel', 1, chapter, [
+      { bookmarkId: 'novel-a', chapterUid: 1, markText: line, range: null },
+    ])
+    db.replaceArchiveGroups([{ name: '枕边', bookIds: ['rich', 'novel'] }])
+    const app = createApp({ db, createClient: () => fakeWeread({}) })
+    const index = await (await app.request('/api/encounter?view=category')).json() as {
+      sections: Array<{ key: string; bookCount: number; lineCount: number; subs: Array<{ label: string; bookCount: number; lineCount: number }> }>
+    }
+    expect(index.sections.find((section) => section.key === '经济理财')?.subs).toEqual([
+      { label: '财经', bookCount: 2, lineCount: 3 },
+      { label: '管理', bookCount: 1, lineCount: 1 },
+    ])
+    const finance = await (await app.request(`/api/encounter/lines?view=category&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('财经')}`)).json() as { total: number; encounters: Array<{ bookmarkId: string }> }
+    expect(finance.total).toBe(3)
+    expect(finance.encounters.map((item) => item.bookmarkId)).toEqual(['rich-a', 'rich-b', 'yacht-a'])
+    const page = await (await app.request(`/api/encounter/lines?view=category&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('财经')}&limit=1&offset=1`)).json() as { total: number; encounters: Array<{ bookmarkId: string }> }
+    expect(page.total).toBe(3)
+    expect(page.encounters.map((item) => item.bookmarkId)).toEqual(['rich-b'])
+    const all = await (await app.request(`/api/encounter/lines?view=category&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('全部')}`)).json() as { total: number }
+    expect(all.total).toBe(5)
+    const missing = await (await app.request(`/api/encounter/lines?view=category&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('理财')}`)).json() as { total: number; encounters: unknown[] }
+    expect(missing).toMatchObject({ total: 0, encounters: [] })
+    const grouped = await (await app.request(`/api/encounter/lines?view=group&section=${encodeURIComponent('枕边')}&sub=${encodeURIComponent('财经')}`)).json() as { total: number; encounters: Array<{ bookmarkId: string }> }
+    expect(grouped.total).toBe(3)
+    expect(grouped.encounters.map((item) => item.bookmarkId)).toEqual(['rich-a', 'rich-b', 'novel-a'])
+    db.setShare(undefined, { enabled: true, token: 'tok' })
+    const shared = await (await app.request(`/api/public/shelves/tok/encounter/lines?view=category&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('管理')}`)).json() as { total: number; encounters: Array<{ bookmarkId: string }> }
+    expect(shared.total).toBe(1)
+    expect(shared.encounters.map((item) => item.bookmarkId)).toEqual(['mgmt-a'])
     db.close()
   })
 

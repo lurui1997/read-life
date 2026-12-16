@@ -82,8 +82,9 @@ export function getEncounterLines(
   view: Exclude<EncounterView, 'flat'> = 'category',
   offset = 0,
   limit = sectionPageSize,
+  sub = '',
 ) {
-  return requestLines('/api/encounter/lines', section, scope, view, offset, limit)
+  return requestLines('/api/encounter/lines', section, scope, view, offset, limit, sub)
 }
 
 export type AuthMe = {
@@ -165,8 +166,9 @@ export function getPublicEncounterLines(
   view: Exclude<EncounterView, 'flat'> = 'category',
   offset = 0,
   limit = sectionPageSize,
+  sub = '',
 ) {
-  return requestLines(`/api/public/shelves/${encodeURIComponent(token)}/encounter/lines`, section, scope, view, offset, limit)
+  return requestLines(`/api/public/shelves/${encodeURIComponent(token)}/encounter/lines`, section, scope, view, offset, limit, sub)
 }
 
 function requestEncounter(path: string, exclude: string[], count: number, scope: ReadingScope, view: EncounterView) {
@@ -189,6 +191,7 @@ function requestLines(
   view: Exclude<EncounterView, 'flat'>,
   offset: number,
   limit: number,
+  sub = '',
 ) {
   const params = new URLSearchParams({
     view,
@@ -197,6 +200,8 @@ function requestLines(
     limit: String(limit),
   })
   if (scope !== 'all') params.set('scope', scope)
+  const chosen = sub.trim()
+  if (view === 'category' && chosen && chosen !== '全部') params.set('sub', chosen)
   return request<EncounterLines>(`${path}?${params}`)
 }
 

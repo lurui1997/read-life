@@ -25,11 +25,18 @@ export type HighlightLine = EncounterCandidate & {
 
 export type EncounterView = 'flat' | 'group' | 'category'
 
+export type EncounterSubcategory = {
+  label: string
+  bookCount: number
+  lineCount: number
+}
+
 export type EncounterSection = {
   key: string
   label: string
   bookCount: number
   lineCount: number
+  subs: EncounterSubcategory[]
 }
 
 export type EncounterSource = {
@@ -179,6 +186,18 @@ function topCategory(category: string | null | undefined): string {
   return head || '未分类'
 }
 
+export function categoryTail(category: string | null | undefined): string {
+  const trimmed = category?.trim() ?? ''
+  if (!trimmed) return ''
+  return trimmed.split('-').slice(1).join('-').trim()
+}
+
+function matchesSubcategory(category: string | null | undefined, sub: string | null | undefined): boolean {
+  const chosen = sub?.trim() ?? ''
+  if (!chosen || chosen === '全部') return true
+  return categoryTail(category) === chosen
+}
+
 export function sectionPageWindow(offset: number, limit: number): { offset: number; limit: number } {
   const safeOffset = Number.isInteger(offset) && offset > 0 ? offset : 0
   const safeLimit = Number.isInteger(limit) ? Math.min(sectionPageMax, Math.max(1, limit)) : sectionPageSize
@@ -196,9 +215,12 @@ export function pageSectionHighlights<T extends SectionLine>(
   section: string,
   offset: number,
   limit: number,
+  sub?: string | null,
 ): { lines: T[]; total: number; offset: number; limit: number } {
   const window = sectionPageWindow(offset, limit)
-  const matched = lines.filter((line) => sectionKeys(line, view).includes(section)).sort(compareSectionLines)
+  const matched = lines
+    .filter((line) => sectionKeys(line, view).includes(section) && (view !== 'category' || matchesSubcategory(line.category, sub)))
+    .sort(compareSectionLines)
   return {
     lines: matched.slice(window.offset, window.offset + window.limit),
     total: matched.length,
@@ -242,7 +264,7 @@ export function aggregateEncounters(
   lines: Array<{ bookId: string; category: string | null; groupNames: string[] }>,
   view: Exclude<EncounterView, 'flat'>,
 ): EncounterSection[] {
-  const buckets = new Map<string, Array<{ bookId: string }>>()
+  const buckets = new Map<string, Array<{ bookId: string; category: string | null }>>()
   for (const line of lines) {
     for (const key of sectionKeys(line, view)) {
       const bucket = buckets.get(key) ?? []
@@ -256,8 +278,27 @@ export function aggregateEncounters(
       label: key,
       bookCount: new Set(bucket.map((line) => line.bookId)).size,
       lineCount: bucket.length,
+      subs: view === 'category' ? subcategoryStats(bucket) : [],
     }))
     .sort((left, right) => right.lineCount - left.lineCount || left.label.localeCompare(right.label, 'zh-CN'))
+}
+
+function subcategoryStats(bucket: Array<{ bookId: string; category: string | null }>): EncounterSubcategory[] {
+  const groups = new Map<string, Array<{ bookId: string }>>()
+  for (const line of bucket) {
+    const tail = categoryTail(line.category)
+    if (!tail) continue
+    const grouped = groups.get(tail) ?? []
+    grouped.push(line)
+    groups.set(tail, grouped)
+  }
+  return [...groups.entries()]
+    .map(([label, grouped]) => ({
+      label,
+      bookCount: new Set(grouped.map((line) => line.bookId)).size,
+      lineCount: grouped.length,
+    }))
+    .sort((left, right) => left.label.localeCompare(right.label, 'zh-CN'))
 }
 
 export function encounterHref(bookId: string, bookmarkId: string): string {
