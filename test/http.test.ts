@@ -377,6 +377,62 @@ describe('开屏一句', () => {
     db.close()
   })
 
+  it('可以按分类和二级分类随机抽出能单独成句的划线', async () => {
+    const db = tempDb()
+    const ancient = Math.floor(Date.now() / 1000) - 400 * 86400
+    const line = '他把窗打开，夜里的风就这样进来了。'
+    const second = '她把信收回抽屉，没有再提起这件事。'
+    const third = '他把地图折好，决定明天再出发。'
+    db.upsertShelfBook(shelfBook({ bookId: 'rich', title: '富爸爸', readUpdateTime: ancient, category: '经济理财-财经' }))
+    db.upsertShelfBook(shelfBook({ bookId: 'yacht', title: '游艇', readUpdateTime: ancient, category: '经济理财-财经', finishReading: true }))
+    db.upsertShelfBook(shelfBook({ bookId: 'mgmt', title: '管理', readUpdateTime: ancient, category: '经济理财-管理' }))
+    db.upsertShelfBook(shelfBook({ bookId: 'novel', title: '小说', readUpdateTime: ancient, category: '文学-小说' }))
+    const chapter = [{ chapterUid: 1, chapterIdx: 1, title: '章' }]
+    db.replaceHighlights('rich', 3, chapter, [
+      { bookmarkId: 'rich-a', chapterUid: 1, markText: line, range: '1-8' },
+      { bookmarkId: 'rich-b', chapterUid: 1, markText: second, range: '20-30' },
+      { bookmarkId: 'rich-frag', chapterUid: 1, markText: '但是这句接上文。', range: '40-48' },
+    ])
+    db.replaceHighlights('yacht', 1, chapter, [
+      { bookmarkId: 'yacht-a', chapterUid: 1, markText: line, range: null },
+    ])
+    db.replaceHighlights('mgmt', 1, chapter, [
+      { bookmarkId: 'mgmt-a', chapterUid: 1, markText: third, range: null },
+    ])
+    db.replaceHighlights('novel', 1, chapter, [
+      { bookmarkId: 'novel-a', chapterUid: 1, markText: line, range: null },
+    ])
+    db.setProgress('rich', 40, 120, { kind: 'time', time: ancient })
+    const app = createApp({ db, createClient: () => fakeWeread({}) })
+    const ids = async (path: string, init?: RequestInit) => {
+      const body = await (await app.request(path, init)).json() as { encounters?: Array<{ bookmarkId: string }>; sections?: unknown }
+      expect(body.sections).toBeUndefined()
+      return (body.encounters ?? []).map((item) => item.bookmarkId).sort()
+    }
+    const finance = `/api/encounter?count=10&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('财经')}`
+    expect(await ids(finance)).toEqual(['rich-a', 'rich-b', 'yacht-a'])
+    expect(await ids(`/api/encounter?count=10&section=${encodeURIComponent('经济理财')}`)).toEqual(['mgmt-a', 'rich-a', 'rich-b', 'yacht-a'])
+    expect(await ids(`/api/encounter?count=10&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('全部')}`)).toEqual(['mgmt-a', 'rich-a', 'rich-b', 'yacht-a'])
+    expect(await ids('/api/encounter?count=10')).toEqual(['mgmt-a', 'novel-a', 'rich-a', 'rich-b', 'yacht-a'])
+    expect(await ids(`/api/encounter?count=10&scope=finished&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('财经')}`)).toEqual(['yacht-a'])
+    expect(await ids(`/api/encounter?count=10&scope=reading&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('财经')}`)).toEqual(['rich-a', 'rich-b'])
+    expect(await ids('/api/encounter', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ count: 1, scope: 'all', view: 'flat', section: '经济理财', sub: '财经', exclude: ['rich-a', 'rich-b'] }),
+    })).toEqual(['yacht-a'])
+    const listed = await (await app.request(`/api/encounter/lines?view=category&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('财经')}`)).json() as { encounters: Array<{ bookmarkId: string }> }
+    expect(listed.encounters.map((item) => item.bookmarkId)).toContain('rich-frag')
+    db.setShare(undefined, { enabled: true, token: 'tok' })
+    expect(await ids(`/api/public/shelves/tok/encounter?count=10&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('管理')}`)).toEqual(['mgmt-a'])
+    expect(await ids('/api/public/shelves/tok/encounter', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ count: 2, section: '经济理财', sub: '财经', exclude: ['yacht-a'] }),
+    })).toEqual(['rich-a', 'rich-b'])
+    db.close()
+  })
+
   it('没有合格划线时不占开屏', async () => {
     const db = tempDb()
     const app = createApp({ db, createClient: () => fakeWeread({}) })

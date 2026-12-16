@@ -198,6 +198,16 @@ function matchesSubcategory(category: string | null | undefined, sub: string | n
   return categoryTail(category) === chosen
 }
 
+export function categoryPool<T extends { category: string | null }>(
+  lines: T[],
+  section?: string | null,
+  sub?: string | null,
+): T[] {
+  const key = section?.trim() ?? ''
+  if (!key) return lines
+  return lines.filter((line) => topCategory(line.category) === key && matchesSubcategory(line.category, sub))
+}
+
 export function sectionPageWindow(offset: number, limit: number): { offset: number; limit: number } {
   const safeOffset = Number.isInteger(offset) && offset > 0 ? offset : 0
   const safeLimit = Number.isInteger(limit) ? Math.min(sectionPageMax, Math.max(1, limit)) : sectionPageSize

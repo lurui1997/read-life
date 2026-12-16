@@ -116,6 +116,88 @@ describe('分类和分组展开后的划线', () => {
     expect(collapsed).not.toContain('二级分类')
   })
 
+  it('分类可以改成随机抽出，完整列表、复制和去这一章都还在', () => {
+    const fragment = '但是这句接上文。'
+    const whole = '他把窗打开，夜里的风就这样进来了。'
+    const sampled = '她把信收回抽屉，没有再提起这件事。'
+    const historyLine = '他把地图折好，决定明天再出发。'
+    const base = {
+      sections: [
+        {
+          key: '经济理财',
+          label: '经济理财',
+          bookCount: 2,
+          lineCount: 2,
+          subs: [{ label: '财经', bookCount: 1, lineCount: 2 }],
+        },
+        { key: '历史', label: '历史', bookCount: 1, lineCount: 1, subs: [] },
+      ],
+      open: ['经济理财', '历史'],
+      pages: {
+        经济理财: page([
+          encounter({ bookmarkId: 'whole', markText: whole }),
+          encounter({ bookmarkId: 'fragment', markText: fragment }),
+        ]),
+        历史: page([encounter({ bookmarkId: 'past', title: '史', markText: historyLine })]),
+      },
+      subs: { 经济理财: '财经' },
+      onToggle: () => {},
+      onMore: () => {},
+      onSub: () => {},
+      onSample: () => {},
+    }
+    const listed = renderToStaticMarkup(createElement(EncounterSections, base))
+    expect(listed).toContain('随机看看')
+    expect(listed).toContain('财经')
+    expect(listed).toContain(whole)
+    expect(listed).toContain(fragment)
+    expect(listed).toContain('去这一章')
+    expect(listed).toContain('复制')
+    expect(listed).not.toContain('重新随机')
+    expect(listed).not.toContain('看全部')
+
+    const sampling = renderToStaticMarkup(createElement(EncounterSections, {
+      ...base,
+      sample: { key: '经济理财', lines: [encounter({ bookmarkId: 'drawn', markText: sampled, title: '富爸爸' })], error: '', sub: '财经' },
+      sampleTools: createElement('button', { type: 'button' }, '重新随机'),
+    }))
+    expect(sampling).toContain(sampled)
+    expect(sampling).toContain('富爸爸')
+    expect(sampling).toContain('重新随机')
+    expect(sampling).toContain('看全部')
+    expect(sampling).toContain('去这一章')
+    expect(sampling).toContain('复制')
+    expect(sampling).toContain(historyLine)
+    expect(sampling).not.toContain(fragment)
+
+    const empty = renderToStaticMarkup(createElement(EncounterSections, {
+      ...base,
+      open: ['经济理财'],
+      sample: { key: '经济理财', lines: [], error: '', sub: '财经' },
+    }))
+    expect(empty).toContain('财经里，还没有可以单独成句的划线。')
+    expect(empty).not.toContain(fragment)
+
+    const loading = renderToStaticMarkup(createElement(EncounterSections, {
+      ...base,
+      open: ['经济理财'],
+      sample: { key: '经济理财', lines: null, error: '', sub: '全部' },
+    }))
+    expect(loading).toContain('正在抽出…')
+    expect(loading).not.toContain(fragment)
+
+    const grouped = renderToStaticMarkup(createElement(EncounterSections, {
+      sections: [{ key: '枕边', label: '枕边', bookCount: 1, lineCount: 1, subs: [] }],
+      open: ['枕边'],
+      pages: { 枕边: page([encounter()]) },
+      onToggle: () => {},
+      onMore: () => {},
+    }))
+    expect(grouped).not.toContain('随机看看')
+    expect(grouped).toContain('去这一章')
+    expect(grouped).toContain('复制')
+  })
+
   it('随机视图仍说明没有单独成句的划线，分类和分组只说明没有划线', () => {
     expect(encounterEmptyCopy('all', 'flat')).toBe('还没有可以单独成句的划线。')
     expect(encounterEmptyCopy('reading', 'flat')).toBe('进行中的书里，还没有可以单独成句的划线。')

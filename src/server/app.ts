@@ -12,7 +12,7 @@ import { runSync } from './sync'
 import { WereadError, type WereadClient } from './weread'
 import { createWereadLogin } from './weread-login'
 import { wereadReaderUrl } from './weread-url'
-import { aggregateEncounters, encounterView, inReadingScope, pageSectionHighlights, pickEncounters, readingScope, sectionPageSize, sectionPageWindow, type Encounter } from '../shared/encounter'
+import { aggregateEncounters, categoryPool, encounterView, inReadingScope, pageSectionHighlights, pickEncounters, readingScope, sectionPageSize, sectionPageWindow, type Encounter } from '../shared/encounter'
 import { calendarYear } from '../shared/review'
 import { createReviewDraft, editReviewDraft, presentDraft, readDraftEdit, readNewDraft, reviewBoard } from './review'
 import { HANDBOOK_BOOK_LIMIT, handbookBookIds } from '../shared/handbook'
@@ -402,14 +402,14 @@ export function createApp(options: AppOptions) {
   app.get('/api/public/shelves/:token/encounter', (c) => {
     const ownerId = db.findEnabledShare(c.req.param('token'))
     if (!ownerId) return c.json({ error: '分享已关闭' }, 404)
-    return c.json(drawEncounters(db, ownerId, c.req.query('count'), c.req.query('scope'), c.req.query('view'), c.req.query('exclude')))
+    return c.json(drawEncounters(db, ownerId, c.req.query('count'), c.req.query('scope'), c.req.query('view'), c.req.query('exclude'), c.req.query('section'), c.req.query('sub')))
   })
 
   app.post('/api/public/shelves/:token/encounter', async (c) => {
     const ownerId = db.findEnabledShare(c.req.param('token'))
     if (!ownerId) return c.json({ error: '分享已关闭' }, 404)
     const body = await readEncounterBody(c)
-    return c.json(drawEncounters(db, ownerId, body.count, body.scope, body.view, body.exclude))
+    return c.json(drawEncounters(db, ownerId, body.count, body.scope, body.view, body.exclude, body.section, body.sub))
   })
 
   app.get('/api/public/shelves/:token/map/quotes', (c) => {
@@ -496,12 +496,12 @@ export function createApp(options: AppOptions) {
   })
 
   app.get('/api/encounter', (c) => {
-    return c.json(drawEncounters(db, c.get('userId'), c.req.query('count'), c.req.query('scope'), c.req.query('view'), c.req.query('exclude')))
+    return c.json(drawEncounters(db, c.get('userId'), c.req.query('count'), c.req.query('scope'), c.req.query('view'), c.req.query('exclude'), c.req.query('section'), c.req.query('sub')))
   })
 
   app.post('/api/encounter', async (c) => {
     const body = await readEncounterBody(c)
-    return c.json(drawEncounters(db, c.get('userId'), body.count, body.scope, body.view, body.exclude))
+    return c.json(drawEncounters(db, c.get('userId'), body.count, body.scope, body.view, body.exclude, body.section, body.sub))
   })
 
   app.get('/api/books/:bookId/export', (c) => {
@@ -667,15 +667,17 @@ export function createApp(options: AppOptions) {
   })
 }
 
-async function readEncounterBody(c: { req: { json: () => Promise<unknown> } }): Promise<{ count?: string; scope?: string; view?: string; exclude?: string[] }> {
+async function readEncounterBody(c: { req: { json: () => Promise<unknown> } }): Promise<{ count?: string; scope?: string; view?: string; exclude?: string[]; section?: string; sub?: string }> {
   const body = await c.req.json().catch(() => null)
   if (!body || typeof body !== 'object') return {}
-  const record = body as { count?: unknown; scope?: unknown; view?: unknown; exclude?: unknown }
+  const record = body as { count?: unknown; scope?: unknown; view?: unknown; exclude?: unknown; section?: unknown; sub?: unknown }
   return {
     count: typeof record.count === 'number' || typeof record.count === 'string' ? String(record.count) : undefined,
     scope: typeof record.scope === 'string' ? record.scope : undefined,
     view: typeof record.view === 'string' ? record.view : undefined,
     exclude: Array.isArray(record.exclude) ? record.exclude.filter((id): id is string => typeof id === 'string') : undefined,
+    section: typeof record.section === 'string' ? record.section : undefined,
+    sub: typeof record.sub === 'string' ? record.sub : undefined,
   }
 }
 
@@ -690,13 +692,26 @@ function encounterCount(raw: string | undefined): number {
   return Math.min(50, Math.max(1, count))
 }
 
-function drawEncounters(db: AppDatabase, userId: string, countRaw: string | undefined, scopeRaw: string | undefined, viewRaw: string | undefined, excludeRaw: string | string[] | undefined) {
+function drawEncounters(
+  db: AppDatabase,
+  userId: string,
+  countRaw: string | undefined,
+  scopeRaw: string | undefined,
+  viewRaw: string | undefined,
+  excludeRaw: string | string[] | undefined,
+  sectionRaw?: string,
+  subRaw?: string,
+) {
   const chosen = readingScope(scopeRaw)
   const view = encounterView(viewRaw)
   if (view === 'flat') {
     const exclude = excludeSet(excludeRaw)
     const count = encounterCount(countRaw)
-    const lines = db.listHighlightLines(userId).filter((line) => inReadingScope(line, chosen))
+    const lines = categoryPool(
+      db.listHighlightLines(userId).filter((line) => inReadingScope(line, chosen)),
+      sectionRaw,
+      subRaw,
+    )
     return { encounters: pickEncounters(lines, new Date(), count, Math.random, exclude) }
   }
   return { sections: aggregateEncounters(sectionLines(db, userId, chosen), view) }

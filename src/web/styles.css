@@ -1036,6 +1036,18 @@ button:disabled {
   margin-bottom: 14px;
 }
 
+.encounter-section-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.encounter-section-bar .browse-filters {
+  margin-bottom: 0;
+}
+
 .encounter-more {
   border: 0;
   background: transparent;

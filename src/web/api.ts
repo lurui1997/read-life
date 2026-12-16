@@ -65,8 +65,8 @@ export type EncounterBoard =
   | { encounters: Encounter[] }
   | { sections: EncounterSection[] }
 
-export function getEncounter(exclude: string[] = [], count = 3, scope: ReadingScope = 'all', view: EncounterView = 'flat') {
-  return requestEncounter('/api/encounter', exclude, count, scope, view)
+export function getEncounter(exclude: string[] = [], count = 3, scope: ReadingScope = 'all', view: EncounterView = 'flat', section = '', sub = '') {
+  return requestEncounter('/api/encounter', exclude, count, scope, view, section, sub)
 }
 
 export type EncounterLines = {
@@ -155,8 +155,8 @@ export function getPublicMapQuotes(token: string, category: string) {
   return request<{ quotes: MapQuote[] }>(`/api/public/shelves/${encodeURIComponent(token)}/map/quotes?${query}`)
 }
 
-export function getPublicEncounter(token: string, exclude: string[] = [], count = 3, scope: ReadingScope = 'all', view: EncounterView = 'flat') {
-  return requestEncounter(`/api/public/shelves/${encodeURIComponent(token)}/encounter`, exclude, count, scope, view)
+export function getPublicEncounter(token: string, exclude: string[] = [], count = 3, scope: ReadingScope = 'all', view: EncounterView = 'flat', section = '', sub = '') {
+  return requestEncounter(`/api/public/shelves/${encodeURIComponent(token)}/encounter`, exclude, count, scope, view, section, sub)
 }
 
 export function getPublicEncounterLines(
@@ -171,16 +171,19 @@ export function getPublicEncounterLines(
   return requestLines(`/api/public/shelves/${encodeURIComponent(token)}/encounter/lines`, section, scope, view, offset, limit, sub)
 }
 
-function requestEncounter(path: string, exclude: string[], count: number, scope: ReadingScope, view: EncounterView) {
+function requestEncounter(path: string, exclude: string[], count: number, scope: ReadingScope, view: EncounterView, section = '', sub = '') {
+  const chosenSection = section.trim()
+  const chosenSub = sub.trim()
+  const narrowed = chosenSection ? { section: chosenSection, ...(chosenSub && chosenSub !== '全部' ? { sub: chosenSub } : {}) } : {}
   if (exclude.length === 0) {
-    const params = new URLSearchParams({ count: String(count) })
+    const params = new URLSearchParams({ count: String(count), ...narrowed })
     if (scope !== 'all') params.set('scope', scope)
     if (view !== 'flat') params.set('view', view)
     return request<EncounterBoard>(`${path}?${params}`)
   }
   return request<EncounterBoard>(path, {
     method: 'POST',
-    body: JSON.stringify({ count, scope, view, exclude }),
+    body: JSON.stringify({ count, scope, view, exclude, ...narrowed }),
   })
 }
 
