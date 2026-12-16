@@ -12,7 +12,7 @@ import { runSync } from './sync'
 import { WereadError, type WereadClient } from './weread'
 import { createWereadLogin } from './weread-login'
 import { wereadReaderUrl } from './weread-url'
-import { aggregateEncounters, categoryPool, encounterView, inReadingScope, pageSectionHighlights, pickEncounters, readingScope, sectionPageSize, sectionPageWindow, type Encounter } from '../shared/encounter'
+import { aggregateEncounters, categoryPool, encounterHistoryLimit, encounterView, inReadingScope, pageSectionHighlights, pickEncounters, readingScope, sectionPageSize, sectionPageWindow, type Encounter } from '../shared/encounter'
 import { calendarYear } from '../shared/review'
 import { createReviewDraft, editReviewDraft, presentDraft, readDraftEdit, readNewDraft, reviewBoard } from './review'
 import { HANDBOOK_BOOK_LIMIT, handbookBookIds } from '../shared/handbook'
@@ -681,9 +681,11 @@ async function readEncounterBody(c: { req: { json: () => Promise<unknown> } }): 
   }
 }
 
-function excludeSet(raw: string | string[] | undefined): Set<string> {
+function excludeList(raw: string | string[] | undefined): string[] {
   const list = Array.isArray(raw) ? raw : (raw ?? '').split(',')
-  return new Set(list.map((id) => id.trim()).filter(Boolean).slice(0, 4000))
+  const ids = list.map((id) => id.trim()).filter(Boolean)
+  if (ids.length <= encounterHistoryLimit) return ids
+  return ids.slice(ids.length - encounterHistoryLimit)
 }
 
 function encounterCount(raw: string | undefined): number {
@@ -705,7 +707,7 @@ function drawEncounters(
   const chosen = readingScope(scopeRaw)
   const view = encounterView(viewRaw)
   if (view === 'flat') {
-    const exclude = excludeSet(excludeRaw)
+    const exclude = excludeList(excludeRaw)
     const count = encounterCount(countRaw)
     const lines = categoryPool(
       db.listHighlightLines(userId).filter((line) => inReadingScope(line, chosen)),

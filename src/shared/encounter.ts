@@ -55,6 +55,13 @@ export type SectionLine = EncounterSource & { groupNames: string[] }
 
 export const sectionPageSize = 40
 export const sectionPageMax = 100
+export const encounterHistoryLimit = 4000
+
+export function rememberEncounters(history: readonly string[], batch: readonly string[], limit = encounterHistoryLimit): string[] {
+  const merged = [...history, ...batch]
+  if (merged.length <= limit) return merged
+  return merged.slice(merged.length - limit)
+}
 
 export function encounterView(raw: string | null | undefined): EncounterView {
   if (raw === 'group' || raw === 'category') return raw
@@ -98,12 +105,14 @@ export function pickEncounters(
   now: Date,
   count = 3,
   random: () => number = Math.random,
-  exclude: ReadonlySet<string> = new Set(),
+  exclude: ReadonlySet<string> | readonly string[] = new Set(),
   forgotten = true,
 ): Encounter[] {
   const eligible = candidates.filter((item) => isStandaloneSentence(item.markText) && (!forgotten || isForgotten(item.readUpdateTime, now)))
-  const fresh = eligible.filter((item) => !exclude.has(item.bookmarkId))
-  const used = eligible.filter((item) => exclude.has(item.bookmarkId))
+  if (Array.isArray(exclude)) return pickInBookOrder(eligible, count, random, exclude)
+  const blocked = new Set(exclude)
+  const fresh = eligible.filter((item) => !blocked.has(item.bookmarkId))
+  const used = eligible.filter((item) => blocked.has(item.bookmarkId))
   const seenBooks = new Set<string>()
   const previousBooks = new Set(used.map((item) => item.bookId))
   const chosen: Encounter[] = []
@@ -119,6 +128,68 @@ export function pickEncounters(
   chosen.push(...reused.chosen)
   if (chosen.length >= count) return chosen
   return [...chosen, ...drawFrom(reused.rest, count - chosen.length, random)]
+}
+
+function pickInBookOrder(
+  eligible: EncounterCandidate[],
+  count: number,
+  random: () => number,
+  exclude: readonly string[],
+): Encounter[] {
+  const blocked = new Set(exclude)
+  const byBook = new Map<string, EncounterCandidate[]>()
+  for (const item of eligible) {
+    const lines = byBook.get(item.bookId) ?? []
+    lines.push(item)
+    byBook.set(item.bookId, lines)
+  }
+  const shown = shownBookOrder(exclude, eligible)
+  const shownBooks = new Set(shown)
+  const unseen = shuffle([...byBook.keys()].filter((bookId) => !shownBooks.has(bookId)), random)
+  const queue = [...unseen, ...shown.filter((bookId) => byBook.has(bookId))]
+  const chosen: Encounter[] = []
+  const rest: EncounterCandidate[] = []
+  for (const bookId of queue) {
+    const lines = byBook.get(bookId) ?? []
+    if (chosen.length >= count) {
+      rest.push(...lines)
+      continue
+    }
+    const picked = pickLine(lines, blocked, random)
+    if (!picked) continue
+    chosen.push(toEncounter(picked.item))
+    rest.push(...picked.rest)
+  }
+  if (chosen.length >= count) return chosen
+  const freshRest = rest.filter((item) => !blocked.has(item.bookmarkId))
+  const usedRest = rest.filter((item) => blocked.has(item.bookmarkId))
+  const extraFresh = drawFrom(freshRest, count - chosen.length, random)
+  const extraUsed = drawFrom(usedRest, count - chosen.length - extraFresh.length, random)
+  return [...chosen, ...extraFresh, ...extraUsed]
+}
+
+function pickLine(
+  lines: EncounterCandidate[],
+  blocked: ReadonlySet<string>,
+  random: () => number,
+): { item: EncounterCandidate; rest: EncounterCandidate[] } | null {
+  const fresh = lines.filter((item) => !blocked.has(item.bookmarkId))
+  const pool = fresh.length > 0 ? fresh : lines
+  const index = Math.min(pool.length - 1, Math.floor(random() * pool.length))
+  const item = pool[index]
+  if (!item) return null
+  return { item, rest: lines.filter((line) => line !== item) }
+}
+
+function shownBookOrder(ids: readonly string[], eligible: EncounterCandidate[]): string[] {
+  const bookOf = new Map(eligible.map((item) => [item.bookmarkId, item.bookId]))
+  const last = new Map<string, number>()
+  ids.forEach((id, index) => {
+    const bookId = bookOf.get(id)
+    if (!bookId) return
+    last.set(bookId, index)
+  })
+  return [...last.entries()].sort((left, right) => left[1] - right[1]).map(([bookId]) => bookId)
 }
 
 function takeBooks(

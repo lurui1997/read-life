@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aggregateEncounters, categoryPool, inReadingScope, isForgotten, isStandaloneSentence, pageSectionHighlights, pickEncounters, readingScope, sectionPageMax, type EncounterCandidate, type SectionLine } from '../src/shared/encounter'
+import { aggregateEncounters, categoryPool, encounterHistoryLimit, inReadingScope, isForgotten, isStandaloneSentence, pageSectionHighlights, pickEncounters, readingScope, rememberEncounters, sectionPageMax, type EncounterCandidate, type SectionLine } from '../src/shared/encounter'
 
 const now = new Date(2026, 8, 28, 12)
 
@@ -80,6 +80,64 @@ describe('还能独立读的划线', () => {
     expect(new Set(second.map((item) => item.bookId)).size).toBe(50)
     const seen = new Set(first.map((item) => item.bookId))
     expect(second.every((item) => !seen.has(item.bookId))).toBe(true)
+  })
+
+  it('只带上一批句子时，更早的书会立刻回来；出现过的句子都带上才会继续换书', () => {
+    const pool = distinctBooks(9)
+    const random = () => 0
+    const first = pickEncounters(pool, now, 3, random)
+    const second = pickEncounters(pool, now, 3, random, first.map((item) => item.bookmarkId))
+    const early = new Set(first.map((item) => item.bookId))
+    const recent = new Set(second.map((item) => item.bookId))
+    const third = pickEncounters(pool, now, 3, random, second.map((item) => item.bookmarkId))
+    expect(third.some((item) => early.has(item.bookId))).toBe(true)
+    const held = pickEncounters(pool, now, 3, random, [...first, ...second].map((item) => item.bookmarkId))
+    expect(held.every((item) => !early.has(item.bookId) && !recent.has(item.bookId))).toBe(true)
+    expect(new Set(held.map((item) => item.bookId)).size).toBe(3)
+  })
+
+  it('更早出现过的书，即使那一句已经抽过，也先于后来的书回来', () => {
+    const pool = [
+      line({ bookmarkId: 'old-only', bookId: 'early', title: '早', markText: '他把窗打开，夜里的风就这样进来了。' }),
+      line({ bookmarkId: 'mid-only', bookId: 'mid', title: '中', markText: '她把信收回抽屉，没有再提起这件事。' }),
+      line({ bookmarkId: 'late-a', bookId: 'late', title: '晚', markText: '海面忽然静了下来，灯塔却还亮着。' }),
+      line({ bookmarkId: 'late-b', bookId: 'late', title: '晚', markText: '他把地图折好，决定明天再出发。' }),
+    ]
+    const next = pickEncounters(pool, now, 3, () => 0, ['old-only', 'mid-only', 'late-a'])
+    expect(next.map((item) => item.bookId)).toEqual(['early', 'mid', 'late'])
+    expect(next[2]?.bookmarkId).toBe('late-b')
+  })
+
+  it('新书用完后，下一次回到更早出现的书，而不是刚看过的那一批', () => {
+    const pool = distinctBooks(9)
+    const shown = ['mark-1', 'mark-2', 'mark-3', 'mark-4', 'mark-5', 'mark-6', 'mark-7', 'mark-8', 'mark-0']
+    const next = pickEncounters(pool, now, 3, () => 0.999, shown)
+    expect(next.map((item) => item.bookId)).toEqual(['book-1', 'book-2', 'book-3'])
+  })
+
+  it('同一批书不够才重复一本，下一轮仍先抽还没出现过的书', () => {
+    const sentence = '他把窗打开，夜里的风就这样进来了。'
+    const another = '她把信收回抽屉，没有再提起这件事。'
+    const pool = [
+      line({ bookmarkId: 'a1', bookId: 'alpha', title: '甲', markText: sentence }),
+      line({ bookmarkId: 'a2', bookId: 'alpha', title: '甲', markText: another }),
+      line({ bookmarkId: 'b1', bookId: 'beta', title: '乙', markText: '海面忽然静了下来，灯塔却还亮着。' }),
+      line({ bookmarkId: 'b2', bookId: 'beta', title: '乙', markText: '他把地图折好，决定明天再出发。' }),
+    ]
+    const first = pickEncounters(pool, now, 3, () => 0)
+    expect(first).toHaveLength(3)
+    expect(new Set(first.map((item) => item.bookId)).size).toBe(2)
+    const second = pickEncounters([
+      ...pool,
+      line({ bookmarkId: 'g1', bookId: 'gamma', title: '丙', markText: '他把灯关掉，房间就这样安静下来。' }),
+    ], now, 3, () => 0, first.map((item) => item.bookmarkId))
+    expect(second.map((item) => item.bookId)).toEqual(['gamma', 'alpha', 'beta'])
+  })
+
+  it('记得已经抽过的句子，超长时留下最近的', () => {
+    expect(rememberEncounters(['a', 'b'], ['c', 'b'])).toEqual(['a', 'b', 'c', 'b'])
+    expect(rememberEncounters(['a', 'b', 'c'], ['d'], 3)).toEqual(['b', 'c', 'd'])
+    expect(encounterHistoryLimit).toBe(4000)
   })
 
   it('书不够五十本时，先每本一句，再从已有的书补', () => {
@@ -238,6 +296,16 @@ describe('还能独立读的划线', () => {
     expect(pageSectionHighlights(rows.map((row) => sectionLine(row)), 'category', '经济理财', 0, 10, '财经').lines.map((item) => item.bookmarkId)).toContain('frag')
   })
 })
+
+function distinctBooks(count: number): EncounterCandidate[] {
+  const sentence = '他把窗打开，夜里的风就这样进来了。'
+  return Array.from({ length: count }, (_, index) => line({
+    bookmarkId: `mark-${index}`,
+    bookId: `book-${index}`,
+    title: `书${index}`,
+    markText: sentence,
+  }))
+}
 
 function listedIds(lines: Array<SectionLine & { markText: string }>, view: 'category' | 'group', section: string): string[] {
   return pageSectionHighlights(lines, view, section, 0, 40).lines.map((item) => item.bookmarkId)
