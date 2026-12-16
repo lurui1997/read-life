@@ -28,7 +28,7 @@ describe('分类和分组展开后的划线', () => {
       encounter({ bookmarkId: 'open', markText: '他把窗打开，夜里的风进来', title: '' }),
     ]
     const html = renderToStaticMarkup(createElement(EncounterSections, {
-      sections: [{ key: '男生小说', label: '男生小说', bookCount: 2, lineCount: 4 }],
+      sections: [{ key: '男生小说', label: '男生小说', bookCount: 2, lineCount: 4, subs: [] }],
       open: ['男生小说'],
       pages: { 男生小说: page(lines) },
       onToggle: () => {},
@@ -47,8 +47,8 @@ describe('分类和分组展开后的划线', () => {
   it('还没翻完时说明剩余条数，空栏不再提单独成句', () => {
     const html = renderToStaticMarkup(createElement(EncounterSections, {
       sections: [
-        { key: '男生小说', label: '男生小说', bookCount: 3, lineCount: 46 },
-        { key: '艺术', label: '艺术', bookCount: 0, lineCount: 0 },
+        { key: '男生小说', label: '男生小说', bookCount: 3, lineCount: 46, subs: [] },
+        { key: '艺术', label: '艺术', bookCount: 0, lineCount: 0, subs: [] },
       ],
       open: ['男生小说', '艺术'],
       pages: {
@@ -63,6 +63,57 @@ describe('分类和分组展开后的划线', () => {
     expect(html).toContain('这里还没有划线。')
     expect(html).not.toContain('单独成句')
     expect(html).not.toContain('重新随机')
+  })
+
+  it('展开分类后可以按二级分类筛选，没有二级分类时不出现芯片', () => {
+    const money = {
+      key: '经济理财',
+      label: '经济理财',
+      bookCount: 4,
+      lineCount: 9,
+      subs: [
+        { label: '财经', bookCount: 1, lineCount: 3 },
+        { label: '管理', bookCount: 1, lineCount: 2 },
+        { label: '理财', bookCount: 1, lineCount: 2 },
+        { label: '商业', bookCount: 1, lineCount: 2 },
+      ],
+    }
+    const history = { key: '历史', label: '历史', bookCount: 1, lineCount: 1, subs: [] }
+    const filtered = renderToStaticMarkup(createElement(EncounterSections, {
+      sections: [money, history],
+      open: ['经济理财', '历史'],
+      pages: {
+        经济理财: page([encounter({ bookmarkId: 'finance', markText: '他把窗打开，夜里的风就这样进来了。' })], 3),
+        历史: page([encounter({ bookmarkId: 'past', title: '史', markText: '他把地图折好，决定明天再出发。' })]),
+      },
+      subs: { 经济理财: '财经' },
+      onToggle: () => {},
+      onMore: () => {},
+      onSub: () => {},
+    }))
+    expect(filtered).toContain('经济理财的二级分类')
+    expect(filtered).not.toContain('历史的二级分类')
+    for (const label of ['全部', '财经', '管理', '理财', '商业']) expect(filtered).toContain(label)
+    expect(filtered).toContain('filter-chip active')
+    expect(filtered).toContain('aria-pressed="true"')
+    expect(filtered).toContain('1 本 · 3 条')
+    expect(filtered).not.toContain('4 本 · 9 条')
+    expect(filtered).toContain('还有 2 条')
+    expect(filtered).toContain('去这一章')
+    expect(filtered).toContain('复制')
+    expect(filtered).toContain('他把窗打开，夜里的风就这样进来了。')
+
+    const collapsed = renderToStaticMarkup(createElement(EncounterSections, {
+      sections: [money],
+      open: [],
+      pages: {},
+      subs: { 经济理财: '财经' },
+      onToggle: () => {},
+      onMore: () => {},
+    }))
+    expect(collapsed).toContain('4 本 · 9 条')
+    expect(collapsed).not.toContain('filter-chip')
+    expect(collapsed).not.toContain('二级分类')
   })
 
   it('随机视图仍说明没有单独成句的划线，分类和分组只说明没有划线', () => {

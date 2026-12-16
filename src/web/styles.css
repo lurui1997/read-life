@@ -1031,6 +1031,11 @@ button:disabled {
   padding-bottom: 8px;
 }
 
+.encounter-subfilters {
+  margin-top: 2px;
+  margin-bottom: 14px;
+}
+
 .encounter-more {
   border: 0;
   background: transparent;

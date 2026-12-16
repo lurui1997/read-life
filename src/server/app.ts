@@ -394,7 +394,7 @@ export function createApp(options: AppOptions) {
   app.get('/api/public/shelves/:token/encounter/lines', (c) => {
     const ownerId = db.findEnabledShare(c.req.param('token'))
     if (!ownerId) return c.json({ error: '分享已关闭' }, 404)
-    const drawn = drawSectionLines(db, ownerId, c.req.query('scope'), c.req.query('view'), c.req.query('section'), c.req.query('offset'), c.req.query('limit'))
+    const drawn = drawSectionLines(db, ownerId, c.req.query('scope'), c.req.query('view'), c.req.query('section'), c.req.query('offset'), c.req.query('limit'), c.req.query('sub'))
     if ('error' in drawn) return c.json({ error: drawn.error }, 400)
     return c.json(drawn)
   })
@@ -490,7 +490,7 @@ export function createApp(options: AppOptions) {
   app.get('/api/map', (c) => c.json({ books: db.listMapBooks(c.get('userId')) }))
 
   app.get('/api/encounter/lines', (c) => {
-    const drawn = drawSectionLines(db, c.get('userId'), c.req.query('scope'), c.req.query('view'), c.req.query('section'), c.req.query('offset'), c.req.query('limit'))
+    const drawn = drawSectionLines(db, c.get('userId'), c.req.query('scope'), c.req.query('view'), c.req.query('section'), c.req.query('offset'), c.req.query('limit'), c.req.query('sub'))
     if ('error' in drawn) return c.json({ error: drawn.error }, 400)
     return c.json(drawn)
   })
@@ -710,13 +710,14 @@ function drawSectionLines(
   sectionRaw: string | undefined,
   offsetRaw: string | undefined,
   limitRaw: string | undefined,
+  subRaw: string | undefined,
 ): { error: string } | { encounters: Encounter[]; total: number; offset: number; limit: number } {
   const view = encounterView(viewRaw)
   if (view === 'flat') return { error: '随机划线没有这一栏' }
   const section = sectionRaw?.trim() ?? ''
   if (!section) return { error: '缺少这一栏' }
   const window = sectionPageWindow(offsetRaw === undefined ? 0 : Number(offsetRaw), limitRaw === undefined ? sectionPageSize : Number(limitRaw))
-  const page = pageSectionHighlights(sectionLines(db, userId, readingScope(scopeRaw)), view, section, window.offset, window.limit)
+  const page = pageSectionHighlights(sectionLines(db, userId, readingScope(scopeRaw)), view, section, window.offset, window.limit, subRaw)
   const marks = db.listHighlightMarks(userId, page.lines.map((line) => line.bookmarkId))
   return {
     encounters: page.lines.map((line) => ({

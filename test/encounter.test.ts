@@ -171,7 +171,7 @@ describe('还能独立读的划线', () => {
       markText: index % 2 === 0 ? '但是这句接上文。' : '他把窗打开，夜里的风就这样进来了。',
     }))
     const categories = aggregateEncounters(many, 'category')
-    expect(categories).toEqual([{ key: '未分类', label: '未分类', bookCount: 2, lineCount: 120 }])
+    expect(categories).toEqual([{ key: '未分类', label: '未分类', bookCount: 2, lineCount: 120, subs: [] }])
     const head = pageSectionHighlights(many, 'category', '未分类', 0, 100)
     const tail = pageSectionHighlights(many, 'category', '未分类', 100, 100)
     const ids = [...head.lines, ...tail.lines].map((item) => item.bookmarkId)
@@ -180,13 +180,55 @@ describe('还能独立读的划线', () => {
     expect(new Set(ids).size).toBe(120)
     expect(tail.lines.some((item) => item.markText === '但是这句接上文。')).toBe(true)
   })
+
+  it('分类可以按书籍的二级分类过滤，分组不受这个筛选影响', () => {
+    const lines = [
+      sectionLine({ bookmarkId: 'finance-a', bookId: 'rich', title: '富爸爸', category: '经济理财-财经', groupNames: ['枕边'] }),
+      sectionLine({ bookmarkId: 'finance-b', bookId: 'rich', title: '富爸爸', category: '经济理财-财经', groupNames: ['枕边'] }),
+      sectionLine({ bookmarkId: 'finance-space', bookId: 'yacht', title: '游艇', category: ' 经济理财-财经 ', groupNames: ['枕边'] }),
+      sectionLine({ bookmarkId: 'manage', bookId: 'mgmt', title: '管理', category: '经济理财-管理', groupNames: [] }),
+      sectionLine({ bookmarkId: 'wealth', bookId: 'wealth', title: '理财', category: '经济理财-理财', groupNames: [] }),
+      sectionLine({ bookmarkId: 'plain', bookId: 'plain', title: '总论', category: '经济理财', groupNames: [] }),
+      sectionLine({ bookmarkId: 'nested', bookId: 'biz', title: '商业', category: '经济理财-商业-投资', groupNames: [] }),
+      sectionLine({ bookmarkId: 'novel', bookId: 'novel', title: '小说', category: '文学-小说', groupNames: ['枕边'] }),
+    ]
+    const categories = aggregateEncounters(lines, 'category')
+    const money = categories.find((section) => section.key === '经济理财')
+    expect(money).toMatchObject({ bookCount: 6, lineCount: 7 })
+    expect(money?.subs).toEqual([
+      { label: '财经', bookCount: 2, lineCount: 3 },
+      { label: '管理', bookCount: 1, lineCount: 1 },
+      { label: '理财', bookCount: 1, lineCount: 1 },
+      { label: '商业-投资', bookCount: 1, lineCount: 1 },
+    ].sort((left, right) => left.label.localeCompare(right.label, 'zh-CN')))
+    expect(categories.find((section) => section.key === '文学')?.subs).toEqual([
+      { label: '小说', bookCount: 1, lineCount: 1 },
+    ])
+    expect(ids(lines, 'category', '经济理财')).toEqual(['finance-a', 'finance-b', 'finance-space', 'manage', 'nested', 'plain', 'wealth'])
+    expect(ids(lines, 'category', '经济理财', '全部')).toEqual(ids(lines, 'category', '经济理财'))
+    expect(ids(lines, 'category', '经济理财', '财经')).toEqual(['finance-a', 'finance-b', 'finance-space'])
+    expect(ids(lines, 'category', '经济理财', '理财')).toEqual(['wealth'])
+    expect(ids(lines, 'category', '经济理财', '商业')).toEqual([])
+    expect(ids(lines, 'category', '经济理财', '商业-投资')).toEqual(['nested'])
+    const finance = pageSectionHighlights(lines, 'category', '经济理财', 0, 2, '财经')
+    const financeRest = pageSectionHighlights(lines, 'category', '经济理财', 2, 2, '财经')
+    expect(finance.total).toBe(3)
+    expect([...finance.lines, ...financeRest.lines].map((item) => item.bookmarkId)).toEqual(['finance-a', 'finance-b', 'finance-space'])
+    const groups = aggregateEncounters(lines, 'group')
+    expect(groups.every((section) => section.subs.length === 0)).toBe(true)
+    expect(ids(lines, 'group', '枕边', '财经')).toEqual(['finance-a', 'finance-b', 'finance-space', 'novel'])
+  })
 })
 
 function listedIds(lines: Array<SectionLine & { markText: string }>, view: 'category' | 'group', section: string): string[] {
   return pageSectionHighlights(lines, view, section, 0, 40).lines.map((item) => item.bookmarkId)
 }
 
-function sectionLine(patch: Partial<SectionLine> & Pick<SectionLine, 'bookmarkId'> & { markText: string }): SectionLine & { markText: string } {
+function ids(lines: Array<SectionLine & { markText: string }>, view: 'category' | 'group', section: string, sub?: string): string[] {
+  return pageSectionHighlights(lines, view, section, 0, 40, sub).lines.map((item) => item.bookmarkId).sort()
+}
+
+function sectionLine(patch: Partial<SectionLine> & Pick<SectionLine, 'bookmarkId'> & { markText?: string }): SectionLine & { markText: string } {
   return {
     bookId: 'book',
     title: '旧书',
@@ -197,6 +239,7 @@ function sectionLine(patch: Partial<SectionLine> & Pick<SectionLine, 'bookmarkId
     progress: 20,
     category: null,
     groupNames: [],
+    markText: '他把窗打开，夜里的风就这样进来了。',
     ...patch,
   }
 }

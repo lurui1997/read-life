@@ -26,6 +26,7 @@ export type SectionPage = {
   total: number
   loading: boolean
   error: string
+  sub?: string
 }
 
 export function EncounterPage({
@@ -39,6 +40,7 @@ export function EncounterPage({
   const [sections, setSections] = useState<EncounterSection[] | null>(null)
   const [pages, setPages] = useState<Record<string, SectionPage>>({})
   const [open, setOpen] = useState<string[]>([])
+  const [subs, setSubs] = useState<Record<string, string>>({})
   const [count, setCount] = useState(readCount)
   const [scope, setScope] = useState(readScope)
   const [view, setView] = useState(readView)
@@ -48,9 +50,12 @@ export function EncounterPage({
   const epoch = useRef(0)
   const inflight = useRef(new Set<string>())
   const pagesRef = useRef(pages)
+  const subsRef = useRef(subs)
+  const subGen = useRef<Record<string, number>>({})
   const customInput = useRef<HTMLInputElement>(null)
   const focusCustom = useRef(false)
   pagesRef.current = pages
+  subsRef.current = subs
 
   const loadFlat = useCallback((exclude: string[], nextCount: number, nextScope: ReadingScope, scroll: boolean, mine: number) => {
     setError('')
@@ -71,9 +76,11 @@ export function EncounterPage({
       })
   }, [shareToken])
 
-  const fetchLines = useCallback((key: string, offset: number, mine: number) => {
+  const fetchLines = useCallback((key: string, offset: number, mine: number, sub?: string) => {
     if (view === 'flat') return
-    const token = `${mine}:${view}:${key}:${offset}`
+    const chosen = (sub ?? subsRef.current[key] ?? '全部').trim() || '全部'
+    const generation = subGen.current[key] ?? 0
+    const token = `${mine}:${view}:${key}:${chosen}:${offset}`
     if (inflight.current.has(token)) return
     inflight.current.add(token)
     setPages((current) => {
@@ -85,23 +92,24 @@ export function EncounterPage({
           total: prev?.total ?? 0,
           loading: true,
           error: '',
+          sub: chosen,
         },
       }
     })
     const request = shareToken
-      ? getPublicEncounterLines(shareToken, key, scope, view, offset)
-      : getEncounterLines(key, scope, view, offset)
+      ? getPublicEncounterLines(shareToken, key, scope, view, offset, undefined, chosen)
+      : getEncounterLines(key, scope, view, offset, undefined, chosen)
     void request
       .then((page) => {
-        if (mine !== epoch.current) return
+        if (mine !== epoch.current || (subGen.current[key] ?? 0) !== generation) return
         setPages((current) => {
           const prev = current[key]
           const encounters = offset === 0 ? page.encounters : [...(prev?.encounters ?? []), ...page.encounters]
-          return { ...current, [key]: { encounters, total: page.total, loading: false, error: '' } }
+          return { ...current, [key]: { encounters, total: page.total, loading: false, error: '', sub: chosen } }
         })
       })
       .catch((reason: Error) => {
-        if (mine !== epoch.current) return
+        if (mine !== epoch.current || (subGen.current[key] ?? 0) !== generation) return
         setPages((current) => {
           const prev = current[key]
           return {
@@ -111,6 +119,7 @@ export function EncounterPage({
               total: prev?.total ?? 0,
               loading: false,
               error: reason.message,
+              sub: chosen,
             },
           }
         })
@@ -130,6 +139,9 @@ export function EncounterPage({
 
   useEffect(() => {
     if (view === 'flat') return
+    subsRef.current = {}
+    subGen.current = {}
+    setSubs({})
     setEncounters(null)
     setSections(null)
     setPages({})
@@ -154,11 +166,12 @@ export function EncounterPage({
     const mine = epoch.current
     for (const key of open) {
       if (!sections.some((section) => section.key === key)) continue
+      const wanted = subsRef.current[key] ?? '全部'
       const existing = pagesRef.current[key]
-      if (existing && (existing.loading || existing.error || existing.encounters.length > 0 || existing.total > 0)) continue
-      fetchLines(key, 0, mine)
+      if (existing?.sub === wanted && (existing.loading || existing.error || existing.encounters.length > 0 || existing.total > 0)) continue
+      fetchLines(key, 0, mine, wanted)
     }
-  }, [fetchLines, open, sections, view])
+  }, [fetchLines, open, sections, subs, view])
 
   useEffect(() => {
     setDraft(String(count))
@@ -250,10 +263,24 @@ export function EncounterPage({
     }
   }
 
+  function chooseSub(key: string, sub: string) {
+    const chosen = sub.trim() || '全部'
+    if ((subsRef.current[key] ?? '全部') === chosen) return
+    subsRef.current = { ...subsRef.current, [key]: chosen }
+    subGen.current[key] = (subGen.current[key] ?? 0) + 1
+    setSubs((current) => ({ ...current, [key]: chosen }))
+    setPages((current) => {
+      if (!(key in current)) return current
+      const next = { ...current }
+      delete next[key]
+      return next
+    })
+  }
+
   function loadMore(key: string) {
     const page = pages[key]
     if (!page || page.loading || page.encounters.length >= page.total) return
-    fetchLines(key, page.encounters.length, epoch.current)
+    fetchLines(key, page.encounters.length, epoch.current, page.sub)
   }
 
   const waiting = encounters == null && sections == null && !error
@@ -286,8 +313,10 @@ export function EncounterPage({
           open={open}
           pages={pages}
           shareToken={shareToken}
+          subs={subs}
           onToggle={toggleSection}
           onMore={loadMore}
+          onSub={chooseSub}
         />
       ) : null}
       {view === 'flat' ? (
@@ -332,26 +361,53 @@ export function EncounterSections({
   open,
   pages,
   shareToken,
+  subs,
   onToggle,
   onMore,
+  onSub,
 }: {
   sections: EncounterSection[]
   open: string[]
   pages: Record<string, SectionPage>
   shareToken?: string
+  subs?: Record<string, string>
   onToggle: (key: string) => void
   onMore: (key: string) => void
+  onSub?: (key: string, sub: string) => void
 }) {
   return (
     <div className="encounter-sections">
       {sections.map((section) => {
         const expanded = open.includes(section.key)
+        const tails = section.subs ?? []
+        const selected = subs?.[section.key] ?? '全部'
+        const activeSub = expanded && selected !== '全部' ? tails.find((item) => item.label === selected) ?? null : null
+        const bookCount = activeSub?.bookCount ?? section.bookCount
+        const lineCount = activeSub?.lineCount ?? section.lineCount
         return (
           <section key={section.key} className="encounter-section">
             <button type="button" className={expanded ? 'encounter-section-head open' : 'encounter-section-head'} aria-expanded={expanded} onClick={() => onToggle(section.key)}>
               <span>{section.label}</span>
-              <span className="section-count">{section.bookCount} 本 · {section.lineCount} 条</span>
+              <span className="section-count">{bookCount} 本 · {lineCount} 条</span>
             </button>
+            {expanded && tails.length > 0 ? (
+              <div className="browse-filters encounter-subfilters" role="group" aria-label={`${section.label}的二级分类`}>
+                {['全部', ...tails.map((item) => item.label)].map((label) => {
+                  const pressed = selected === label
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      className={pressed ? 'filter-chip active' : 'filter-chip'}
+                      aria-pressed={pressed}
+                      onClick={() => onSub?.(section.key, label)}
+                    >
+                      {label}
+                    </button>
+                  )
+                })}
+              </div>
+            ) : null}
             {expanded ? <SectionBody page={pages[section.key]} shareToken={shareToken} onMore={() => onMore(section.key)} /> : null}
           </section>
         )
