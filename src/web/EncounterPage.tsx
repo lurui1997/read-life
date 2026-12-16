@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { getEncounter, getEncounterLines, getPublicEncounter, getPublicEncounterLines } from './api'
 import { CopyHighlightButton } from './CopyHighlightButton'
-import { encounterHref, encounterView, readingScope, sharedBookHref, type Encounter, type EncounterSection, type EncounterView, type ReadingScope } from '../shared/encounter'
+import { encounterHref, encounterView, readingScope, rememberEncounters, sharedBookHref, type Encounter, type EncounterSection, type EncounterView, type ReadingScope } from '../shared/encounter'
 
 const countKey = 'read-life.encounter-count'
 const scopeKey = 'read-life.encounter-scope'
@@ -51,6 +51,8 @@ export function EncounterPage({
   const [draft, setDraft] = useState(() => String(readCount()))
   const [error, setError] = useState('')
   const epoch = useRef(0)
+  const flatHistory = useRef<string[]>([])
+  const sampleHistory = useRef<string[]>([])
   const inflight = useRef(new Set<string>())
   const pagesRef = useRef(pages)
   const subsRef = useRef(subs)
@@ -62,6 +64,7 @@ export function EncounterPage({
   subsRef.current = subs
 
   const loadFlat = useCallback((exclude: string[], nextCount: number, nextScope: ReadingScope, scroll: boolean, mine: number) => {
+    if (exclude.length === 0) flatHistory.current = []
     setError('')
     const request = shareToken
       ? getPublicEncounter(shareToken, exclude, nextCount, nextScope, 'flat')
@@ -69,6 +72,7 @@ export function EncounterPage({
     void request
       .then((next) => {
         if (mine !== epoch.current || !('encounters' in next)) return
+        flatHistory.current = rememberEncounters(exclude, next.encounters.map((item) => item.bookmarkId))
         flushSync(() => {
           setSections(null)
           setEncounters(next.encounters)
@@ -81,6 +85,7 @@ export function EncounterPage({
   }, [shareToken])
 
   const loadSample = useCallback((key: string, exclude: string[], sub: string) => {
+    if (exclude.length === 0) sampleHistory.current = []
     const mine = ++sampleEpoch.current
     setSampleError('')
     setSampleLines(null)
@@ -90,6 +95,7 @@ export function EncounterPage({
     void request
       .then((next) => {
         if (mine !== sampleEpoch.current || !('encounters' in next)) return
+        sampleHistory.current = rememberEncounters(exclude, next.encounters.map((item) => item.bookmarkId))
         setSampleLines(next.encounters)
       })
       .catch((reason: Error) => {
@@ -222,11 +228,15 @@ export function EncounterPage({
 
   const refresh = useCallback(() => {
     if (view === 'category' && sampleKey) {
-      loadSample(sampleKey, (sampleLines ?? []).map((item) => item.bookmarkId), subsRef.current[sampleKey] ?? '全部')
+      const seen = sampleHistory.current
+      const exclude = seen.length > 0 ? seen : (sampleLines ?? []).map((item) => item.bookmarkId)
+      loadSample(sampleKey, exclude, subsRef.current[sampleKey] ?? '全部')
       return
     }
     if (view !== 'flat') return
-    loadFlat((encounters ?? []).map((item) => item.bookmarkId), count, scope, true, ++epoch.current)
+    const seen = flatHistory.current
+    const exclude = seen.length > 0 ? seen : (encounters ?? []).map((item) => item.bookmarkId)
+    loadFlat(exclude, count, scope, true, ++epoch.current)
   }, [count, encounters, loadFlat, loadSample, sampleKey, sampleLines, scope, view])
 
   useEffect(() => {

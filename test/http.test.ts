@@ -226,6 +226,62 @@ describe('开屏一句', () => {
     db.close()
   })
 
+  it('连续随机先换书，书都出现过后回到更早的书，过长的排除列表留下最近的', async () => {
+    const db = tempDb()
+    const ancient = Math.floor(Date.now() / 1000) - 400 * 86400
+    const line = '他把窗打开，夜里的风就这样进来了。'
+    const chapter = [{ chapterUid: 1, chapterIdx: 1, title: '章' }]
+    for (let index = 0; index < 9; index += 1) {
+      const bookId = `book-${index}`
+      db.upsertShelfBook(shelfBook({ bookId, title: `书${index}`, readUpdateTime: ancient, category: '文学-小说' }))
+      db.replaceHighlights(bookId, 1, chapter, [
+        { bookmarkId: `mark-${index}`, chapterUid: 1, markText: line, range: null },
+      ])
+    }
+    const app = createApp({ db, createClient: () => fakeWeread({}) })
+    const draw = async (exclude: string[], path = '/api/encounter') => {
+      const response = await app.request(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ count: 3, scope: 'all', view: 'flat', exclude }),
+      })
+      const body = await response.json() as { encounters: Array<{ bookmarkId: string; bookId: string }> }
+      return body.encounters
+    }
+    const first = await draw([])
+    const second = await draw(first.map((item) => item.bookmarkId))
+    const third = await draw([...first, ...second].map((item) => item.bookmarkId))
+    const rounds = [first, second, third].map((round) => round.map((item) => item.bookId))
+    expect(rounds.every((round) => new Set(round).size === 3)).toBe(true)
+    expect(new Set(rounds.flat()).size).toBe(9)
+    const again = await draw([...first, ...second, ...third].map((item) => item.bookmarkId))
+    expect(again.map((item) => item.bookmarkId)).toEqual(first.map((item) => item.bookmarkId))
+    db.setShare(undefined, { enabled: true, token: 'tok' })
+    const shared = await draw([...first, ...second, ...third].map((item) => item.bookmarkId), '/api/public/shelves/tok/encounter')
+    expect(shared.map((item) => item.bookmarkId)).toEqual(first.map((item) => item.bookmarkId))
+
+    db.close()
+
+    const cappedDb = tempDb()
+    cappedDb.upsertShelfBook(shelfBook({ bookId: 'kept', title: '留下', readUpdateTime: ancient }))
+    cappedDb.replaceHighlights('kept', 2, chapter, [
+      { bookmarkId: 'shown', chapterUid: 1, markText: line, range: null },
+      { bookmarkId: 'other', chapterUid: 1, markText: '她把信收回抽屉，没有再提起这件事。', range: '20-40' },
+    ])
+    const cappedApp = createApp({ db: cappedDb, createClient: () => fakeWeread({}) })
+    const capped = await cappedApp.request('/api/encounter', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        count: 1,
+        exclude: [...Array.from({ length: 4000 }, (_, index) => `old-${index}`), 'shown'],
+      }),
+    })
+    const cappedIds = (await capped.json() as { encounters: Array<{ bookmarkId: string }> }).encounters.map((item) => item.bookmarkId)
+    expect(cappedIds).toEqual(['other'])
+    cappedDb.close()
+  })
+
   it('可以只看已读完或进行中的书', async () => {
     const db = tempDb()
     const ancient = Math.floor(Date.now() / 1000) - 400 * 86400
@@ -425,11 +481,13 @@ describe('开屏一句', () => {
     expect(listed.encounters.map((item) => item.bookmarkId)).toContain('rich-frag')
     db.setShare(undefined, { enabled: true, token: 'tok' })
     expect(await ids(`/api/public/shelves/tok/encounter?count=10&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('管理')}`)).toEqual(['mgmt-a'])
-    expect(await ids('/api/public/shelves/tok/encounter', {
+    const sharedAgain = await ids('/api/public/shelves/tok/encounter', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ count: 2, section: '经济理财', sub: '财经', exclude: ['yacht-a'] }),
-    })).toEqual(['rich-a', 'rich-b'])
+    })
+    expect(sharedAgain).toContain('yacht-a')
+    expect(sharedAgain.filter((id) => id === 'rich-a' || id === 'rich-b')).toHaveLength(1)
     db.close()
   })
 
