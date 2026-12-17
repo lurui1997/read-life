@@ -106,10 +106,22 @@ export function pickEncounters(
   count = 3,
   random: () => number = Math.random,
   exclude: ReadonlySet<string> | readonly string[] = new Set(),
-  forgotten = true,
 ): Encounter[] {
-  const eligible = candidates.filter((item) => isStandaloneSentence(item.markText) && (!forgotten || isForgotten(item.readUpdateTime, now)))
-  if (Array.isArray(exclude)) return pickInBookOrder(eligible, count, random, exclude)
+  void now
+  const eligible = candidates.filter((item) => item.markText.trim().length > 0)
+  if (Array.isArray(exclude)) {
+    return varyDisplayedOrder(pickInBookOrder(eligible, count, random, exclude), random, exclude, eligible.length)
+  }
+  const blocked = new Set(exclude)
+  return varyDisplayedOrder(pickFromBlockedSet(eligible, count, random, blocked), random, [...blocked], eligible.length)
+}
+
+function pickFromBlockedSet(
+  eligible: EncounterCandidate[],
+  count: number,
+  random: () => number,
+  exclude: ReadonlySet<string>,
+): Encounter[] {
   const blocked = new Set(exclude)
   const fresh = eligible.filter((item) => !blocked.has(item.bookmarkId))
   const used = eligible.filter((item) => blocked.has(item.bookmarkId))
@@ -128,6 +140,26 @@ export function pickEncounters(
   chosen.push(...reused.chosen)
   if (chosen.length >= count) return chosen
   return [...chosen, ...drawFrom(reused.rest, count - chosen.length, random)]
+}
+
+function varyDisplayedOrder(
+  chosen: Encounter[],
+  random: () => number,
+  history: readonly string[],
+  eligibleCount: number,
+): Encounter[] {
+  if (chosen.length < 2) return chosen
+  const ordered = shuffle(chosen, random)
+  if (eligibleCount < 2) return ordered
+  const previous = history.slice(-ordered.length)
+  if (!sameBookmarkOrder(ordered, previous)) return ordered
+  const rotated = [...ordered.slice(1), ordered[0]!]
+  if (!sameBookmarkOrder(rotated, previous)) return rotated
+  return [...ordered].reverse()
+}
+
+function sameBookmarkOrder(items: readonly Encounter[], ids: readonly string[]): boolean {
+  return items.length === ids.length && items.every((item, index) => item.bookmarkId === ids[index])
 }
 
 function pickInBookOrder(

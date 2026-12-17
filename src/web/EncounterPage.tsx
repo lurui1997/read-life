@@ -541,7 +541,7 @@ function SampleBody({
 
 function categorySampleEmpty(label: string, sub: string): string {
   const name = sub && sub !== '全部' ? sub : label
-  return `${name}里，还没有可以单独成句的划线。`
+  return `${name}里，还没有划线。`
 }
 
 function SectionBody({
@@ -607,11 +607,9 @@ function readScope(): ReadingScope {
   }
 }
 
-export function encounterEmptyCopy(scope: ReadingScope, view: EncounterView): string {
+export function encounterEmptyCopy(scope: ReadingScope, _view: EncounterView): string {
   const where = scope === 'finished' ? '已读完的书里，' : scope === 'reading' ? '进行中的书里，' : ''
-  if (view !== 'flat') return `${where}还没有划线。`
-  if (where) return `${where}还没有可以单独成句的划线。`
-  return '还没有可以单独成句的划线。'
+  return `${where}还没有划线。`
 }
 
 function readCount(): number {

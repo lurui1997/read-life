@@ -1,5 +1,5 @@
 import { ItemView, type ViewStateResult, type WorkspaceLeaf } from 'obsidian'
-import { pickEncounters, type Encounter, type EncounterCandidate } from '../../src/shared/encounter'
+import { isForgotten, isStandaloneSentence, pickEncounters, type Encounter, type EncounterCandidate } from '../../src/shared/encounter'
 import { normalizeProgress } from '../../src/shared/progress'
 import { groupMap, highlightCount, type VaultBook, type VaultCatalog } from '../../src/shared/vault-sync'
 import type { ReadLifeHost, ShelfMode } from './host'
@@ -203,7 +203,11 @@ export class ReadLifeView extends ItemView {
 
   private draw(reset: boolean) {
     if (reset) this.exclude.clear()
-    const picked = pickEncounters(this.candidates(), new Date(), 3, Math.random, this.exclude, !this.includeRecent)
+    const now = new Date()
+    const pool = this.candidates().filter((item) => (
+      isStandaloneSentence(item.markText) && (this.includeRecent || isForgotten(item.readUpdateTime, now))
+    ))
+    const picked = pickEncounters(pool, now, 3, Math.random, this.exclude)
     for (const item of picked) this.exclude.add(item.bookmarkId)
     this.drawn = picked
   }
