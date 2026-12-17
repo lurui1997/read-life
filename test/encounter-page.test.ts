@@ -175,7 +175,7 @@ describe('分类和分组展开后的划线', () => {
       open: ['经济理财'],
       sample: { key: '经济理财', lines: [], error: '', sub: '财经' },
     }))
-    expect(empty).toContain('财经里，还没有可以单独成句的划线。')
+    expect(empty).toContain('财经里，还没有划线。')
     expect(empty).not.toContain(fragment)
 
     const loading = renderToStaticMarkup(createElement(EncounterSections, {
@@ -198,9 +198,10 @@ describe('分类和分组展开后的划线', () => {
     expect(grouped).toContain('复制')
   })
 
-  it('随机视图仍说明没有单独成句的划线，分类和分组只说明没有划线', () => {
-    expect(encounterEmptyCopy('all', 'flat')).toBe('还没有可以单独成句的划线。')
-    expect(encounterEmptyCopy('reading', 'flat')).toBe('进行中的书里，还没有可以单独成句的划线。')
+  it('随机、分类和分组都只说明没有划线', () => {
+    expect(encounterEmptyCopy('all', 'flat')).toBe('还没有划线。')
+    expect(encounterEmptyCopy('reading', 'flat')).toBe('进行中的书里，还没有划线。')
+    expect(encounterEmptyCopy('finished', 'flat')).toBe('已读完的书里，还没有划线。')
     expect(encounterEmptyCopy('finished', 'category')).toBe('已读完的书里，还没有划线。')
     expect(encounterEmptyCopy('all', 'group')).toBe('还没有划线。')
   })

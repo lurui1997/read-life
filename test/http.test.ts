@@ -178,7 +178,7 @@ describe('网页接口', () => {
 })
 
 describe('开屏一句', () => {
-  it('只返回久未打开的书里还能独立读的划线', async () => {
+  it('随机划线只要有字就返回，近读的书和不成句的划线也在里面', async () => {
     const db = tempDb()
     const ancient = Math.floor(Date.now() / 1000) - 400 * 86400
     const recent = Math.floor(Date.now() / 1000) - 2 * 86400
@@ -192,16 +192,16 @@ describe('开屏一句', () => {
       { bookmarkId: 'fresh', chapterUid: 1, markText: '他把灯关掉，房间就这样安静下来。', range: null },
     ])
     const app = createApp({ db, createClient: () => fakeWeread({}) })
-    const body = await (await app.request('/api/encounter')).json()
-    expect(body).toEqual({
-      encounters: [{
-        bookmarkId: 'line',
-        bookId: 'old',
-        title: '旧书',
-        chapterUid: 4,
-        markText: '他把窗打开，夜里的风就这样进来了。',
-      }],
-    })
+    const body = await (await app.request('/api/encounter?count=10')).json() as { encounters: Array<{ bookmarkId: string; markText: string }> }
+    expect(body.encounters.map((item) => item.bookmarkId).sort()).toEqual(['frag', 'fresh', 'line'])
+    expect(body.encounters.map((item) => item.markText)).toEqual(expect.arrayContaining([
+      '但是这句接上文。',
+      '他把灯关掉，房间就这样安静下来。',
+      '他把窗打开，夜里的风就这样进来了。',
+    ]))
+    db.setShare(undefined, { enabled: true, token: 'tok' })
+    const shared = await (await app.request('/api/public/shelves/tok/encounter?count=10')).json() as { encounters: Array<{ bookmarkId: string }> }
+    expect(shared.encounters.map((item) => item.bookmarkId).sort()).toEqual(['frag', 'fresh', 'line'])
     const grouped = await (await app.request('/api/encounter?view=group&count=10')).json() as { sections: Array<{ key: string; lineCount: number; bookCount: number }> }
     expect(grouped.sections.find((section) => section.key === '未分组')).toMatchObject({ lineCount: 3, bookCount: 2 })
     const lines = await (await app.request(`/api/encounter/lines?view=group&section=${encodeURIComponent('未分组')}`)).json() as { total: number; encounters: Array<{ bookmarkId: string; markText: string }> }
@@ -255,10 +255,10 @@ describe('开屏一句', () => {
     expect(rounds.every((round) => new Set(round).size === 3)).toBe(true)
     expect(new Set(rounds.flat()).size).toBe(9)
     const again = await draw([...first, ...second, ...third].map((item) => item.bookmarkId))
-    expect(again.map((item) => item.bookmarkId)).toEqual(first.map((item) => item.bookmarkId))
+    expect(new Set(again.map((item) => item.bookmarkId))).toEqual(new Set(first.map((item) => item.bookmarkId)))
     db.setShare(undefined, { enabled: true, token: 'tok' })
     const shared = await draw([...first, ...second, ...third].map((item) => item.bookmarkId), '/api/public/shelves/tok/encounter')
-    expect(shared.map((item) => item.bookmarkId)).toEqual(first.map((item) => item.bookmarkId))
+    expect(new Set(shared.map((item) => item.bookmarkId))).toEqual(new Set(first.map((item) => item.bookmarkId)))
 
     db.close()
 
@@ -367,8 +367,8 @@ describe('开屏一句', () => {
     expect(bedside.total).toBe(3)
     expect(bedside.limit).toBe(2)
     expect([...bedside.encounters, ...bedsideRest.encounters].map((item) => item.bookmarkId)).toEqual(['lit-a', 'lit-b', 'lit-short'])
-    const flat = await (await app.request('/api/encounter?count=10')).json() as { encounters: unknown[]; sections?: unknown }
-    expect(flat.encounters).toHaveLength(3)
+    const flat = await (await app.request('/api/encounter?count=10')).json() as { encounters: Array<{ bookmarkId: string }>; sections?: unknown }
+    expect(flat.encounters.map((item) => item.bookmarkId).sort()).toEqual(['his-a', 'lit-a', 'lit-b', 'lit-short'])
     expect(flat.sections).toBeUndefined()
     expect((await app.request('/api/encounter/lines?view=flat&section=文学')).status).toBe(400)
     expect((await app.request('/api/encounter/lines?view=category')).status).toBe(400)
@@ -433,7 +433,7 @@ describe('开屏一句', () => {
     db.close()
   })
 
-  it('可以按分类和二级分类随机抽出能单独成句的划线', async () => {
+  it('可以按分类和二级分类随机抽出有字的划线', async () => {
     const db = tempDb()
     const ancient = Math.floor(Date.now() / 1000) - 400 * 86400
     const line = '他把窗打开，夜里的风就这样进来了。'
@@ -466,12 +466,12 @@ describe('开屏一句', () => {
       return (body.encounters ?? []).map((item) => item.bookmarkId).sort()
     }
     const finance = `/api/encounter?count=10&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('财经')}`
-    expect(await ids(finance)).toEqual(['rich-a', 'rich-b', 'yacht-a'])
-    expect(await ids(`/api/encounter?count=10&section=${encodeURIComponent('经济理财')}`)).toEqual(['mgmt-a', 'rich-a', 'rich-b', 'yacht-a'])
-    expect(await ids(`/api/encounter?count=10&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('全部')}`)).toEqual(['mgmt-a', 'rich-a', 'rich-b', 'yacht-a'])
-    expect(await ids('/api/encounter?count=10')).toEqual(['mgmt-a', 'novel-a', 'rich-a', 'rich-b', 'yacht-a'])
+    expect(await ids(finance)).toEqual(['rich-a', 'rich-b', 'rich-frag', 'yacht-a'])
+    expect(await ids(`/api/encounter?count=10&section=${encodeURIComponent('经济理财')}`)).toEqual(['mgmt-a', 'rich-a', 'rich-b', 'rich-frag', 'yacht-a'])
+    expect(await ids(`/api/encounter?count=10&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('全部')}`)).toEqual(['mgmt-a', 'rich-a', 'rich-b', 'rich-frag', 'yacht-a'])
+    expect(await ids('/api/encounter?count=10')).toEqual(['mgmt-a', 'novel-a', 'rich-a', 'rich-b', 'rich-frag', 'yacht-a'])
     expect(await ids(`/api/encounter?count=10&scope=finished&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('财经')}`)).toEqual(['yacht-a'])
-    expect(await ids(`/api/encounter?count=10&scope=reading&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('财经')}`)).toEqual(['rich-a', 'rich-b'])
+    expect(await ids(`/api/encounter?count=10&scope=reading&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('财经')}`)).toEqual(['rich-a', 'rich-b', 'rich-frag'])
     expect(await ids('/api/encounter', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -487,7 +487,8 @@ describe('开屏一句', () => {
       body: JSON.stringify({ count: 2, section: '经济理财', sub: '财经', exclude: ['yacht-a'] }),
     })
     expect(sharedAgain).toContain('yacht-a')
-    expect(sharedAgain.filter((id) => id === 'rich-a' || id === 'rich-b')).toHaveLength(1)
+    expect(sharedAgain.filter((id) => id.startsWith('rich-'))).toHaveLength(1)
+    expect(await ids(`/api/public/shelves/tok/encounter?count=10&section=${encodeURIComponent('经济理财')}&sub=${encodeURIComponent('财经')}`)).toEqual(['rich-a', 'rich-b', 'rich-frag', 'yacht-a'])
     db.close()
   })
 
@@ -562,9 +563,9 @@ describe('分享书架', () => {
     expect(quotes.status).toBe(200)
     expect((await quotes.json() as { quotes: Array<{ markText: string }> }).quotes[0]?.markText).toBe(mark)
 
-    const lines = await app.request('/api/public/shelves/tok/encounter?count=1')
+    const lines = await app.request('/api/public/shelves/tok/encounter?count=2')
     expect(lines.status).toBe(200)
-    expect((await lines.json() as { encounters: Array<{ bookmarkId: string }> }).encounters[0]?.bookmarkId).toBe('h1')
+    expect((await lines.json() as { encounters: Array<{ bookmarkId: string }> }).encounters.map((item) => item.bookmarkId).sort()).toEqual(['h1', 'h2'])
     const section = await app.request(`/api/public/shelves/tok/encounter/lines?view=category&section=${encodeURIComponent('个人成长')}`)
     expect(section.status).toBe(200)
     expect((await section.json() as { total: number; encounters: Array<{ bookmarkId: string }> }).encounters.map((item) => item.bookmarkId)).toEqual(['h1', 'h2'])
