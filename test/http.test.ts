@@ -597,3 +597,132 @@ describe('同步记录给页面', () => {
     db.close()
   })
 })
+
+describe('访客模式与已下线功能', () => {
+  it('未登录时默认展示路言七的在架书架、书页、划线与地图，写接口和导出仍需登录', async () => {
+    const db = tempDb()
+    const app = createApp({ db, createClient: () => fakeWeread({}), authRequired: true })
+
+    const regOwner = await app.request('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: '路言七', email: 'lu@example.com', password: 'password1' }),
+    })
+    expect(regOwner.status).toBe(200)
+    const ownerId = (await regOwner.json() as { id: string }).id
+
+    const regOther = await app.request('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: '其他读者', email: 'other@example.com', password: 'password1' }),
+    })
+    expect(regOther.status).toBe(200)
+    const otherCookie = (regOther.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+    const otherId = (await regOther.json() as { id: string }).id
+
+    const line = '他把窗打开，夜里的风就这样进来了。'
+    db.upsertShelfBook(shelfBook({ bookId: 'lu-1', title: '路言七的书', category: '文学-小说' }), ownerId)
+    db.upsertShelfBook(shelfBook({ bookId: 'lu-off', title: '已下架的书', category: '文学-小说' }), ownerId)
+    db.markAbsentOffShelf(['lu-1'], ownerId)
+    db.replaceArchiveGroups([{ name: '常读', bookIds: ['lu-1'] }], ownerId)
+    db.replaceHighlights('lu-1', 1, [{ chapterUid: 1, chapterIdx: 1, title: '第一章' }], [
+      { bookmarkId: 'lu-h1', chapterUid: 1, markText: line, range: '1-10' },
+    ], ownerId)
+
+    db.upsertShelfBook(shelfBook({ bookId: 'other-1', title: '别人的书', category: '历史' }), otherId)
+
+    const me = await (await app.request('/api/auth/me')).json()
+    expect(me).toEqual({
+      authRequired: true,
+      user: null,
+      weread: { linked: false, wrName: null },
+      guest: { owner: '路言七' },
+    })
+
+    const booksRes = await app.request('/api/books')
+    expect(booksRes.status).toBe(200)
+    const books = await booksRes.json() as { books: Array<{ bookId: string }>; archiveGroups: Array<{ name: string }> }
+    expect(books.books.map((item) => item.bookId)).toEqual(['lu-1'])
+    expect(books.archiveGroups.map((group) => group.name)).toEqual(['常读'])
+
+    const detailRes = await app.request('/api/books/lu-1')
+    expect(detailRes.status).toBe(200)
+    expect((await detailRes.json() as { title: string }).title).toBe('路言七的书')
+
+    expect((await app.request('/api/books/lu-off')).status).toBe(404)
+    expect((await app.request('/api/books/other-1')).status).toBe(404)
+    expect((await app.request('/api/books/lu-1/weread-redirect')).status).toBe(302)
+    expect((await app.request('/api/books/lu-off/weread-redirect')).status).toBe(404)
+
+    const encounterRes = await app.request('/api/encounter?count=5')
+    expect(encounterRes.status).toBe(200)
+    expect((await encounterRes.json() as { encounters: Array<{ bookmarkId: string }> }).encounters.map((item) => item.bookmarkId)).toEqual(['lu-h1'])
+
+    const encounterPost = await app.request('/api/encounter', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ count: 5, exclude: [] }),
+    })
+    expect(encounterPost.status).toBe(200)
+    expect((await encounterPost.json() as { encounters: Array<{ bookmarkId: string }> }).encounters.map((item) => item.bookmarkId)).toEqual(['lu-h1'])
+
+    const linesRes = await app.request(`/api/encounter/lines?view=category&section=${encodeURIComponent('文学')}`)
+    expect(linesRes.status).toBe(200)
+    expect((await linesRes.json() as { encounters: Array<{ bookmarkId: string }> }).encounters.map((item) => item.bookmarkId)).toEqual(['lu-h1'])
+
+    const mapRes = await app.request('/api/map')
+    expect(mapRes.status).toBe(200)
+    expect((await mapRes.json() as { books: Array<{ bookId: string }> }).books.map((item) => item.bookId)).toEqual(['lu-1'])
+
+    const mapQuotesRes = await app.request(`/api/map/quotes?category=${encodeURIComponent('文学-小说')}`)
+    expect(mapQuotesRes.status).toBe(200)
+    expect((await mapQuotesRes.json() as { quotes: Array<{ markText: string }> }).quotes[0]?.markText).toBe(line)
+
+    // 私有与写接口在访客模式下仍返回 401
+    expect((await app.request('/api/sync')).status).toBe(401)
+    expect((await app.request('/api/sync', { method: 'POST' })).status).toBe(401)
+    expect((await app.request('/api/key')).status).toBe(401)
+    expect((await app.request('/api/share')).status).toBe(401)
+    expect((await app.request('/api/books/lu-1/export')).status).toBe(401)
+
+    // 登录后切换为自己的账号内容，不再是访客模式
+    const otherMe = await (await app.request('/api/auth/me', { headers: { cookie: otherCookie } })).json()
+    expect(otherMe).toMatchObject({ authRequired: true, user: { username: '其他读者' }, guest: null })
+    const otherBooks = await (await app.request('/api/books', { headers: { cookie: otherCookie } })).json() as { books: Array<{ bookId: string }> }
+    expect(otherBooks.books.map((item) => item.bookId)).toEqual(['other-1'])
+    db.close()
+  })
+
+  it('登录用户名不同但微信读书昵称为路言七时，也能匹配为默认访客账号', async () => {
+    const db = tempDb()
+    const app = createApp({ db, createClient: () => fakeWeread({}), authRequired: true })
+    const reg = await app.request('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'lurui1997', email: 'lurui@example.com', password: 'password1' }),
+    })
+    const userId = (await reg.json() as { id: string }).id
+    db.setWereadCookies(userId, 'wr_skey=abc', '12345', '路言七')
+    db.upsertShelfBook(shelfBook({ bookId: 'wr-1', title: '昵称匹配的书' }), userId)
+
+    const me = await (await app.request('/api/auth/me')).json() as { guest: { owner: string } | null }
+    expect(me.guest).toEqual({ owner: '路言七' })
+    const books = await (await app.request('/api/books')).json() as { books: Array<{ bookId: string }> }
+    expect(books.books.map((item) => item.bookId)).toEqual(['wr-1'])
+
+    // 显式关闭 guestAccount 时回到必须登录
+    const strictApp = createApp({ db, createClient: () => fakeWeread({}), authRequired: true, guestAccount: '' })
+    expect((await strictApp.request('/api/books')).status).toBe(401)
+    expect((await (await strictApp.request('/api/auth/me')).json()).guest).toBeNull()
+    db.close()
+  })
+
+  it('回顾和手册接口已下线', async () => {
+    const db = tempDb()
+    const app = createApp({ db, createClient: () => fakeWeread({}) })
+    expect((await app.request('/api/review')).status).toBe(404)
+    expect((await app.request('/api/handbook')).status).toBe(404)
+    expect((await app.request('/api/handbook/books?q=a')).status).toBe(404)
+    db.close()
+  })
+})

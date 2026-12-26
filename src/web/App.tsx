@@ -4,8 +4,6 @@ import { formatDuration, formatProgress } from './format'
 import { BookCard } from './BookCard'
 import { CopyHighlightButton } from './CopyHighlightButton'
 import { EncounterPage } from './EncounterPage'
-import { Handbook } from './Handbook'
-import { ReviewPage } from './ReviewPage'
 import { ReadingMap } from './ReadingMap'
 import { ShelfBrowse } from './ShelfBrowse'
 import { FeatureShowcase, readShowcaseDismissed } from './FeatureShowcase'
@@ -23,9 +21,7 @@ type Route =
   | { name: 'register' }
   | { name: 'book'; bookId: string }
   | { name: 'map' }
-  | { name: 'handbook' }
   | { name: 'encounter' }
-  | { name: 'review' }
   | { name: 'share'; token: string; page: 'shelf' | 'book' | 'encounter' | 'map'; bookId: string | null }
 
 function readShare(path: string): Route | null {
@@ -49,9 +45,7 @@ function readRoute(): Route {
   if (path === '/login') return { name: 'login' }
   if (path === '/register') return { name: 'register' }
   if (path === '/map') return { name: 'map' }
-  if (path === '/handbook') return { name: 'handbook' }
   if (path === '/encounter') return { name: 'encounter' }
-  if (path === '/review') return { name: 'review' }
   if (path.startsWith('/book/')) return { name: 'book', bookId: decodeURIComponent(path.slice('/book/'.length)) }
   return { name: 'shelf' }
 }
@@ -75,19 +69,36 @@ export function App() {
   const shelfVisible = useRef(false)
   const [notifySyncAt, setNotifySyncAt] = useState<string | null>(null)
   const [me, setMe] = useState<AuthMe | null>(null)
+  const [meReady, setMeReady] = useState(false)
   const [liveTick, setLiveTick] = useState(0)
   const [theme, setTheme] = useState<ThemePreference>(() => readThemePreference())
   const [systemDark, setSystemDark] = useState(systemIsDark)
 
+  const refreshMe = useCallback(() => {
+    return getMe()
+      .then((next) => {
+        setMe(next)
+        setMeReady(true)
+        return next
+      })
+      .catch(() => {
+        setMe(null)
+        setMeReady(true)
+        return null
+      })
+  }, [])
+
   useEffect(() => {
-    void getMe().then((next) => {
-      setMe(next)
-      if (next.authRequired && next.user && (route.name === 'login' || route.name === 'register')) {
+    void refreshMe().then((next) => {
+      if (next?.authRequired && next.user && (route.name === 'login' || route.name === 'register')) {
         window.history.replaceState({}, '', '/')
         setRoute({ name: 'shelf' })
+      } else if (next?.authRequired && !next.user && route.name === 'settings') {
+        window.history.replaceState({}, '', '/login')
+        setRoute({ name: 'login' })
       }
-    }).catch(() => setMe(null))
-  }, [route.name])
+    })
+  }, [refreshMe, route.name])
 
   useEffect(() => {
     const onPop = () => setRoute(readRoute())
@@ -121,8 +132,16 @@ export function App() {
     return () => media.removeEventListener('change', onChange)
   }, [])
 
+  const isGuest = Boolean(me?.authRequired && !me.user && me.guest)
+  const canManage = me != null && (!me.authRequired || Boolean(me.user))
+  const canBrowse = me != null && (!me.authRequired || Boolean(me.user) || Boolean(me.guest))
+  const accountKey = me?.user?.id ?? (isGuest ? `guest:${me?.guest?.owner ?? ''}` : 'local')
+
   useEffect(() => {
-    if (route.name === 'login' || route.name === 'register' || route.name === 'share') return
+    if (!canManage || route.name === 'login' || route.name === 'register' || route.name === 'share') {
+      setSync(null)
+      return
+    }
     let stop = false
     async function poll() {
       const status = await getSync()
@@ -145,7 +164,7 @@ export function App() {
       stop = true
       window.clearInterval(timer)
     }
-  }, [route.name])
+  }, [canManage, route.name])
 
   useEffect(() => {
     if (!sync?.running || sync.phase !== 'books') return
@@ -172,7 +191,7 @@ export function App() {
   const onBook = route.name === 'book'
   const shelfChrome = onShelf || route.name === 'settings'
   const shareHome = route.name === 'share' ? `/s/${encodeURIComponent(route.token)}` : '/'
-  const minimalNav = shelfChrome || onBook || route.name === 'handbook' || route.name === 'encounter' || route.name === 'review' || (route.name === 'share' && route.page !== 'map')
+  const minimalNav = shelfChrome || onBook || route.name === 'encounter' || (route.name === 'share' && route.page !== 'map')
 
   return (
     <div className={`app app-${route.name}`}>
@@ -187,14 +206,12 @@ export function App() {
               <a className="nav-text" href={`${shareHome}/encounter`} aria-current={route.page === 'encounter' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go(`${shareHome}/encounter`) }}>划线</a>
               <a className="nav-text nav-map" href={`${shareHome}/map`} onClick={(event) => { event.preventDefault(); go(`${shareHome}/map`) }}>地图</a>
             </>
-          ) : me?.authRequired && !me.user ? null : (
+          ) : canBrowse ? (
             <>
               <a className="nav-text" href="/encounter" aria-current={route.name === 'encounter' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go('/encounter') }}>划线</a>
-              <a className="nav-text" href="/review" aria-current={route.name === 'review' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go('/review') }}>回顾</a>
-              <a className="nav-text" href="/handbook" onClick={(event) => { event.preventDefault(); go('/handbook') }}>手册</a>
               <a className="nav-text nav-map" href="/map" onClick={(event) => { event.preventDefault(); go('/map') }}>地图</a>
             </>
-          )}
+          ) : null}
           <ThemeNav
             preference={theme}
             systemDark={systemDark}
@@ -205,7 +222,7 @@ export function App() {
               writeThemePreference(next)
             }}
           />
-          {route.name === 'share' ? null : me?.authRequired && !me.user ? (
+          {route.name === 'share' || !meReady ? null : me?.authRequired && !me.user ? (
             <a className="nav-text" href="/login" onClick={(event) => { event.preventDefault(); go('/login') }}>登录</a>
           ) : (
             <a
@@ -219,10 +236,28 @@ export function App() {
         </nav>
       </header>
       {notice ? <p className="error">{notice}</p> : null}
-      {route.name === 'share' ? null : <SyncBanner status={sync} notifySyncAt={notifySyncAt} />}
-      {route.name === 'login' ? <AuthForm mode="login" onDone={() => go('/')} /> : null}
-      {route.name === 'register' ? <AuthForm mode="register" onDone={() => go('/')} /> : null}
-      {route.name === 'settings' ? (
+      {route.name === 'share' || !canManage ? null : <SyncBanner status={sync} notifySyncAt={notifySyncAt} />}
+      {route.name === 'login' ? (
+        <AuthForm
+          mode="login"
+          onDone={() => {
+            clearShelfCache()
+            setLibraryVersion((version) => version + 1)
+            go('/')
+          }}
+        />
+      ) : null}
+      {route.name === 'register' ? (
+        <AuthForm
+          mode="register"
+          onDone={() => {
+            clearShelfCache()
+            setLibraryVersion((version) => version + 1)
+            go('/')
+          }}
+        />
+      ) : null}
+      {route.name === 'settings' && canManage ? (
         <Settings
           sync={sync}
           libraryVersion={libraryVersion}
@@ -244,12 +279,27 @@ export function App() {
         />
       ) : null}
       {route.name === 'shelf' ? (
-        <Shelf
-          libraryVersion={libraryVersion}
-          liveTick={liveTick}
-          syncing={sync?.running === true}
-          freshIds={sync?.recent.map((item) => item.bookId) ?? []}
-        />
+        meReady ? (
+          <>
+            {isGuest && me?.guest ? (
+              <p className="share-kicker">
+                <span>访客模式 · {me.guest.owner}的书架</span>
+                <a className="guest-kicker-action" href="/login" onClick={(event) => { event.preventDefault(); go('/login') }}>登录自己的账号</a>
+              </p>
+            ) : null}
+            <Shelf
+              key={accountKey}
+              libraryVersion={libraryVersion}
+              liveTick={liveTick}
+              syncing={sync?.running === true}
+              freshIds={sync?.recent.map((item) => item.bookId) ?? []}
+              guest={isGuest}
+              emptyMessage={isGuest ? '这套书架还没有书。' : undefined}
+            />
+          </>
+        ) : (
+          <p className="state-message">正在打开书架…</p>
+        )
       ) : null}
       {route.name === 'share' && route.page === 'shelf' ? <ShareShelf token={route.token} /> : null}
       {route.name === 'share' && route.page === 'book' && route.bookId != null ? (
@@ -267,12 +317,10 @@ export function App() {
       {route.name === 'share' && route.page === 'map' ? (
         <ReadingMap shareToken={route.token} onClose={() => go(shareHome)} />
       ) : null}
-      {route.name === 'map' ? <ReadingMap onClose={() => go('/')} /> : null}
-      {route.name === 'handbook' ? <Handbook /> : null}
-      {route.name === 'review' ? <ReviewPage libraryVersion={libraryVersion} /> : null}
-      {route.name === 'encounter' ? <EncounterPage libraryVersion={libraryVersion} /> : null}
-      {route.name === 'book' ? (
-        <BookPage bookId={route.bookId} libraryVersion={libraryVersion} onBack={() => go('/')} />
+      {route.name === 'map' && meReady ? <ReadingMap key={accountKey} onClose={() => go('/')} /> : null}
+      {route.name === 'encounter' && meReady ? <EncounterPage key={accountKey} libraryVersion={libraryVersion} /> : null}
+      {route.name === 'book' && meReady ? (
+        <BookPage key={accountKey} bookId={route.bookId} libraryVersion={libraryVersion} shared={isGuest} onBack={() => go('/')} />
       ) : null}
     </div>
   )
@@ -410,19 +458,23 @@ function readShelfCache(): BooksResponse | null {
   }
 }
 
+function clearShelfCache() {
+  try {
+    localStorage.removeItem(shelfCacheKey)
+  } catch {
+    // ignore
+  }
+}
+
 function writeShelfCache(data: BooksResponse) {
   if (data.books.length > shelfCacheMaxBooks) {
-    try {
-      localStorage.removeItem(shelfCacheKey)
-    } catch {
-      // ignore
-    }
+    clearShelfCache()
     return
   }
   try {
     localStorage.setItem(shelfCacheKey, JSON.stringify(data))
   } catch {
-    localStorage.removeItem(shelfCacheKey)
+    clearShelfCache()
   }
 }
 
@@ -431,6 +483,7 @@ function Shelf({
   liveTick = 0,
   syncing,
   freshIds = [],
+  guest = false,
   loadBooks,
   bookPath,
   externalPath,
@@ -440,14 +493,16 @@ function Shelf({
   liveTick?: number
   syncing: boolean
   freshIds?: string[]
+  guest?: boolean
   loadBooks?: () => Promise<BooksResponse>
   bookPath?: (bookId: string) => string
   externalPath?: (bookId: string) => string
   emptyMessage?: string
 }) {
   const shared = Boolean(loadBooks)
+  const readOnly = shared || guest
   const fresh = new Set(freshIds)
-  const [data, setData] = useState<BooksResponse | null>(shared ? null : readShelfCache)
+  const [data, setData] = useState<BooksResponse | null>(readOnly ? null : readShelfCache)
   const [error, setError] = useState('')
   const [mode, setMode] = useState<ShelfMode>(readShelfMode)
   const [bookQuery, setBookQuery] = useState('')
@@ -476,7 +531,7 @@ function Shelf({
         if (stop) return
         setData(next)
         setError('')
-        if (!shared) writeShelfCache(next)
+        if (!readOnly) writeShelfCache(next)
       })
       .catch((reason: Error) => {
         if (!stop) setError(reason.message)
@@ -484,7 +539,7 @@ function Shelf({
     return () => {
       stop = true
     }
-  }, [libraryVersion, liveTick, loadBooks, shared])
+  }, [libraryVersion, liveTick, loadBooks, readOnly])
 
   useEffect(() => {
     localStorage.setItem(shelfModeKey, mode)
@@ -536,7 +591,7 @@ function Shelf({
   const searchingBooks = !browseMode && bookQuery.trim().length > 0
   return (
     <div className="shelf">
-      {!shared && showcaseVisible ? (
+      {!readOnly && showcaseVisible ? (
         <FeatureShowcase
           onDismiss={() => setShowcaseVisible(false)}
           onTrySurprise={() => {
@@ -596,7 +651,7 @@ function Shelf({
           variant={mode}
           sections={baseSections}
           totalBooks={data.books.length}
-          storageKey={`read-life.browse.${mode}${shared ? '.share' : ''}`}
+          storageKey={`read-life.browse.${mode}${shared ? '.share' : guest ? '.guest' : ''}`}
           randomOrder={shuffleOn}
           shuffleSeed={shuffleSeed}
           bookPath={bookPath}
@@ -798,7 +853,8 @@ function AccountPanel() {
         type="button"
         className="settings-secondary"
         onClick={() => {
-          void logoutAccount().then(() => window.location.assign('/login'))
+          clearShelfCache()
+          void logoutAccount().then(() => window.location.assign('/'))
         }}
       >
         退出登录
