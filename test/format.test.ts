@@ -10,3 +10,14 @@ describe('formatDuration', () => {
     expect(formatDuration(Number.POSITIVE_INFINITY)).toBe('—')
   })
 })
+
+describe('formatProgress', () => {
+  it('keeps normal progress and hides values outside 0 to 100', () => {
+    expect(formatProgress(null)).toBe('未同步')
+    expect(formatProgress(40)).toBe('40%')
+    expect(formatProgress(100)).toBe('已读完')
+    expect(formatProgress(-5)).toBe('—')
+    expect(formatProgress(150)).toBe('—')
+    expect(formatProgress(Number.NaN)).toBe('—')
+  })
+})
