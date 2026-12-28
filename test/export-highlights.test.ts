@@ -83,3 +83,17 @@ describe('单本划线导出', () => {
     db.close()
   })
 })
+
+import { highlightsToCsv } from '../src/shared/export-highlights'
+
+describe('CSV formula guard', () => {
+  it('prefixes cells that spreadsheet apps would treat as formulas', () => {
+    const csv = highlightsToCsv({
+      title: '=1+1',
+      author: '作者',
+      chapters: [{ title: '章', highlights: [{ markText: '@cmd' }] }],
+    } as never)
+    expect(csv).toContain("'=1+1")
+    expect(csv).toContain("'@cmd")
+  })
+})
