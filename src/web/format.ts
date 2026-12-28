@@ -1,5 +1,6 @@
 export function formatDuration(seconds: number | null): string {
   if (seconds == null) return '未同步'
+  if (!Number.isFinite(seconds) || seconds < 0) return '—'
   const hours = Math.floor(seconds / 3600)
   const minutes = Math.floor((seconds % 3600) / 60)
   if (hours > 0 && minutes > 0) return `${hours} 小时 ${minutes} 分钟`
