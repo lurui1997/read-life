@@ -70,7 +70,9 @@ export function splitCategory(category: string): { parent: string; label: string
 }
 
 export function monthKey(unixSeconds: number): string {
+  if (!Number.isFinite(unixSeconds)) return ''
   const date = new Date(unixSeconds * 1000)
+  if (Number.isNaN(date.getTime())) return '' 
   const month = String(date.getMonth() + 1).padStart(2, '0')
   return `${date.getFullYear()}-${month}`
 }
