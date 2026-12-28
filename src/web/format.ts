@@ -11,5 +11,6 @@ export function formatDuration(seconds: number | null): string {
 export function formatProgress(progress: number | null, finishReading = false): string {
   if (finishReading || progress === 100) return '已读完'
   if (progress == null) return '未同步'
+  if (!Number.isFinite(progress) || progress < 0 || progress > 100) return '—'
   return `${progress}%`
 }
