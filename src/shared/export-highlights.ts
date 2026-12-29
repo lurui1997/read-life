@@ -27,8 +27,10 @@ export function highlightsToCsv(book: BookDetail): string {
 }
 
 export function exportFilename(title: string, extension: 'md' | 'csv'): string {
-  const cleaned = (oneLine(title) || '未命名').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
-  return `${cleaned || '未命名'} 划线.${extension}`
+  const cleaned = (oneLine(title) || '未命名').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim()
+  const last = cleaned.charCodeAt(79)
+  const truncated = cleaned.slice(0, last >= 0xd800 && last <= 0xdbff ? 79 : 80).trimEnd()
+  return `${truncated || '未命名'} 划线.${extension}`
 }
 
 export function contentDisposition(filename: string): string {
