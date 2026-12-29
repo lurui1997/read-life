@@ -84,8 +84,6 @@ describe('单本划线导出', () => {
   })
 })
 
-import { highlightsToCsv } from '../src/shared/export-highlights'
-
 describe('CSV formula guard', () => {
   it('prefixes cells that spreadsheet apps would treat as formulas', () => {
     const csv = highlightsToCsv({
