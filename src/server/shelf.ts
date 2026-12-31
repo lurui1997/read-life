@@ -11,11 +11,15 @@ export function groupBooks(books: BookSummary[]): YearGroupedBooks {
   const dated = new Map<number, BookSummary[]>()
   const unknown: BookSummary[] = []
   for (const book of books) {
-    if (book.readUpdateTime == null || book.readUpdateTime <= 0) {
+    if (book.readUpdateTime == null || !Number.isFinite(book.readUpdateTime) || book.readUpdateTime <= 0) {
       unknown.push(book)
       continue
     }
     const year = new Date(book.readUpdateTime * 1000).getFullYear()
+    if (!Number.isFinite(year)) {
+      unknown.push(book)
+      continue
+    }
     const list = dated.get(year) ?? []
     list.push(book)
     dated.set(year, list)
