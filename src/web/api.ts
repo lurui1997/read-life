@@ -1,5 +1,4 @@
 import { sectionPageSize, type Encounter, type EncounterSection, type EncounterView, type ReadingScope } from '../shared/encounter'
-import type { ReviewQuote, ReviewThemeGroup } from '../shared/review'
 import type { MapQuote, MapSourceBook } from '../shared/reading-map'
 import type { BookDetail, BooksResponse, SyncStatus } from '../shared/types'
 
@@ -91,6 +90,7 @@ export type AuthMe = {
   authRequired: boolean
   user: { id: string; username: string; email: string } | null
   weread: { linked: boolean; wrName: string | null }
+  guest: { owner: string } | null
 }
 
 export function getMe() {
@@ -206,139 +206,4 @@ function requestLines(
   const chosen = sub.trim()
   if (view === 'category' && chosen && chosen !== '全部') params.set('sub', chosen)
   return request<EncounterLines>(`${path}?${params}`)
-}
-
-export type HandbookChapter = {
-  position: number
-  title: string
-  body: string
-  hasImage: boolean
-  books: Array<{ bookId: string; title: string; author: string; quotes: string[] }>
-}
-
-export type HandbookSummary = {
-  id: string
-  createdAt: string
-  title: string
-}
-
-export type HandbookView = {
-  modelReady: boolean
-  job: {
-    running: boolean
-    phase: string
-    done: number
-    total: number
-    message: string
-    error: string | null
-  }
-  handbookId: string | null
-  history: HandbookSummary[]
-  chapters: HandbookChapter[]
-}
-
-export function getHandbook(handbookId?: string | null) {
-  const query = handbookId ? `?id=${encodeURIComponent(handbookId)}` : ''
-  return request<HandbookView>(`/api/handbook${query}`)
-}
-
-export function createHandbook() {
-  return request<HandbookView>('/api/handbook', { method: 'POST' })
-}
-
-export function deleteHandbook(handbookId: string, openId?: string | null) {
-  const query = openId ? `?open=${encodeURIComponent(openId)}` : ''
-  return request<HandbookView>(`/api/handbook/${encodeURIComponent(handbookId)}${query}`, { method: 'DELETE' })
-}
-
-export type HandbookShelfBook = { bookId: string; title: string; author: string }
-
-export function searchHandbookBooks(query: string) {
-  const params = new URLSearchParams({ q: query })
-  return request<{ books: HandbookShelfBook[] }>(`/api/handbook/books?${params}`)
-}
-
-export function writeHandbook(bookIds: string[], rebuildCards = false) {
-  return request<HandbookView>('/api/handbook/write', {
-    method: 'POST',
-    body: JSON.stringify({ bookIds, rebuildCards }),
-  })
-}
-
-export function saveHandbookChapter(position: number, title: string, body: string, handbookId: string) {
-  return request<HandbookView>(`/api/handbook/chapters/${position}`, {
-    method: 'PATCH',
-    body: JSON.stringify({ title, body, handbookId }),
-  })
-}
-
-export function rewriteHandbookChapter(position: number, handbookId: string) {
-  return request<HandbookView>(`/api/handbook/chapters/${position}/rewrite`, {
-    method: 'POST',
-    body: JSON.stringify({ handbookId }),
-  })
-}
-
-export function drawHandbookChapter(position: number, handbookId: string) {
-  return request<HandbookView>(`/api/handbook/chapters/${position}/draw`, {
-    method: 'POST',
-    body: JSON.stringify({ handbookId }),
-  })
-}
-
-export type ReviewBoard = {
-  year: number
-  years: number[]
-  timeZone: string
-  rule: string
-  themes: ReviewThemeGroup[]
-  withoutSentence: number
-  drafts: Array<{ id: string; year: number; theme: string; updatedAt: string }>
-}
-
-export type ReviewDraft = {
-  id: string
-  year: number
-  theme: string
-  commentary: string
-  body: string
-  short: string
-  quotes: ReviewQuote[]
-  createdAt: string
-  updatedAt: string
-}
-
-export function getReview(year?: number | null) {
-  const query = year == null ? '' : `?year=${year}`
-  return request<ReviewBoard>(`/api/review${query}`)
-}
-
-export function getReviewDraft(id: string) {
-  return request<{ draft: ReviewDraft }>(`/api/review/drafts/${encodeURIComponent(id)}`)
-}
-
-export function saveReviewDraft(body: {
-  year: number
-  theme: string
-  commentary: string
-  body?: string
-  quotes: Array<{ bookId: string; bookmarkId: string; extra?: boolean }>
-}) {
-  return request<{ draft: ReviewDraft }>('/api/review/drafts', { method: 'POST', body: JSON.stringify(body) })
-}
-
-export function updateReviewDraft(id: string, body: {
-  theme: string
-  commentary: string
-  body: string
-  quotes?: Array<{ bookId: string; bookmarkId: string; extra?: boolean }>
-}) {
-  return request<{ draft: ReviewDraft }>(`/api/review/drafts/${encodeURIComponent(id)}`, {
-    method: 'PUT',
-    body: JSON.stringify(body),
-  })
-}
-
-export function deleteReviewDraft(id: string) {
-  return request<{ ok: boolean }>(`/api/review/drafts/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }

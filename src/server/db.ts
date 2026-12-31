@@ -5,8 +5,6 @@ import { isStandaloneSentence, type EncounterSource, type HighlightLine } from '
 import type { MapQuote, MapSourceBook } from '../shared/reading-map'
 import type { BookDetail, BookSummary, Highlight, SyncRecord } from '../shared/types'
 import { normalizeProgress } from '../shared/progress'
-import { createHandbookStore } from './handbook-db'
-import { createReviewStore } from './review-db'
 import { wereadReaderUrl } from './weread-url'
 import { openSeal, seal } from './secrets'
 
@@ -66,7 +64,12 @@ type BookRow = {
   rating_label: string | null
 }
 
-export type AppDatabase = ReturnType<typeof createHandbookStore> & ReturnType<typeof createReviewStore> & {
+export type GuestUser = {
+  id: string
+  displayName: string
+}
+
+export type AppDatabase = {
   path: string
   getApiKey(userId?: string): string | null
   setApiKey(apiKey: string, userId?: string): void
@@ -76,6 +79,7 @@ export type AppDatabase = ReturnType<typeof createHandbookStore> & ReturnType<ty
   createUser(user: UserRecord): void
   findUserByLogin(login: string): UserRecord | null
   findUserById(id: string): UserRecord | null
+  findGuestUser(name: string): GuestUser | null
   createSession(tokenHash: string, userId: string, expiresAt: string): void
   findSession(tokenHash: string): { userId: string; expiresAt: string } | null
   deleteSession(tokenHash: string): void
@@ -413,6 +417,27 @@ export function openDatabase(filePath: string, secret: string | null = null): Ap
       ).get(id)
       return row ? { id: row.id, username: row.username, email: row.email, passwordHash: row.password_hash } : null
     },
+    findGuestUser(name) {
+      const target = name.trim()
+      if (!target) return null
+      const user = sqlite.prepare<[string, string, string], { id: string; username: string }>(
+        'SELECT id, username FROM users WHERE username = ? OR email = ? OR id = ? LIMIT 1',
+      ).get(target, target.toLowerCase(), target)
+      if (user) {
+        const link = getWereadStmt.get(user.id)
+        return { id: user.id, displayName: link?.wr_name || user.username }
+      }
+      const linked = sqlite.prepare<[string], { user_id: string; wr_name: string | null }>(
+        'SELECT user_id, wr_name FROM weread_accounts WHERE wr_name = ? ORDER BY linked_at DESC LIMIT 1',
+      ).get(target)
+      if (linked) {
+        const owner = sqlite.prepare<[string], { username: string }>(
+          'SELECT username FROM users WHERE id = ?',
+        ).get(linked.user_id)
+        return { id: linked.user_id, displayName: linked.wr_name || owner?.username || target }
+      }
+      return null
+    },
     createSession(tokenHash, userId, expiresAt) {
       sqlite.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(tokenHash, userId, expiresAt)
     },
@@ -737,8 +762,6 @@ export function openDatabase(filePath: string, secret: string | null = null): Ap
       ).get(token)
       return row?.user_id ?? null
     },
-    ...createHandbookStore(sqlite, uid),
-    ...createReviewStore(sqlite, uid),
     close() {
       sqlite.close()
     },
