@@ -23,11 +23,12 @@ export function cleanNoteFolder(value: string): string {
 export function safeTitle(title: string): string {
   return title
     .replace(/[\r\n]+/g, ' ')
-    .replace(/[\\/:*?"<>|#^[\]\u0000-\u001f]/g, ' ')
+    .replace(/[\\/:*?"<>|#^[\]\u0000-\u001f\u007f]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/^\.+/, '')
     .slice(0, 80)
+    .replace(/[\uD800-\uDBFF]$/, '')
     .trim()
 }
 
