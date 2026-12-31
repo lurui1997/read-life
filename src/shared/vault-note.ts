@@ -41,7 +41,12 @@ export function freshNotePath(folder: string, title: string, bookId: string, use
       return candidate
     }
   }
-  const extra = `${folder}/${base} ${id} ${used.size}.md`
+  let suffix = used.size
+  let extra = `${folder}/${base} ${id} ${suffix}.md`
+  while (used.has(extra)) {
+    suffix += 1
+    extra = `${folder}/${base} ${id} ${suffix}.md`
+  }
   used.add(extra)
   return extra
 }
