@@ -45,7 +45,7 @@ function oneLine(value: string): string {
 
 function csvField(value: string): string {
   // Prefix spreadsheet formula starters so exported highlights are not executed as formulas.
-  const guarded = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+  const guarded = /^\s*[=+\-@]/.test(value) || /^[\t\r]/.test(value) ? `'${value}` : value
   if (/[",\n\r]/.test(guarded)) return `"${guarded.replace(/"/g, '""')}"`
   return guarded
 }
