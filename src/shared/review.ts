@@ -59,7 +59,10 @@ export function calendarYear(date: Date, timeZone = REVIEW_TIME_ZONE): number {
 
 export function unixCalendarYear(unixSeconds: number | null | undefined, timeZone = REVIEW_TIME_ZONE): number | null {
   if (unixSeconds == null || !Number.isFinite(unixSeconds) || unixSeconds <= 0) return null
-  return calendarYear(new Date(unixSeconds * 1000), timeZone)
+  const date = new Date(unixSeconds * 1000)
+  // Finite timestamps beyond the Date range (about 8.64e12 seconds) would throw RangeError.
+  if (Number.isNaN(date.getTime())) return null
+  return calendarYear(date, timeZone)
 }
 
 export function reviewThemeKey(category: string | null | undefined): string {
