@@ -7,7 +7,7 @@ import type { VaultBook } from '../src/shared/vault-sync'
 it('quotes each line of highlights using LF, CRLF, or CR', () => {
   const make = (markText: string): BookDetail => ({
     bookId: '1', title: 'Book', author: 'Author', cover: '', onShelf: true,
-    progress: 0, finishReading: false, highlightCount: 1, wereadUrl: '',
+    progress: 0, readingTimeSeconds: null, finishReading: false, highlightCount: 1, wereadUrl: '',
     chapters: [{ chapterUid: 1, chapterIdx: 1, title: 'Chapter',
       highlights: [{ bookmarkId: 'a', markText, range: null }] }],
   })

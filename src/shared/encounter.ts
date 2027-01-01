@@ -17,6 +17,10 @@ export type Encounter = {
 
 export type ReadingScope = 'all' | 'finished' | 'reading'
 
+export type LengthFilter = 'all' | 'exclude-long' | 'only-long'
+
+export const longHighlightLength = 200
+
 export type HighlightLine = EncounterCandidate & {
   finishReading: boolean
   progress: number | null
@@ -71,6 +75,26 @@ export function encounterView(raw: string | null | undefined): EncounterView {
 export function readingScope(raw: string | null | undefined): ReadingScope {
   if (raw === 'finished' || raw === 'reading') return raw
   return 'all'
+}
+
+export function lengthFilter(raw: string | null | undefined): LengthFilter {
+  if (raw === 'exclude-long' || raw === 'only-long') return raw
+  return 'all'
+}
+
+export function highlightLength(text: string): number {
+  return [...text.trim()].length
+}
+
+export function inLengthFilter(text: string, filter: LengthFilter): boolean {
+  if (filter === 'all') return true
+  const long = highlightLength(text) >= longHighlightLength
+  return filter === 'only-long' ? long : !long
+}
+
+export function filterByLength<T extends { markText: string }>(lines: T[], filter: LengthFilter): T[] {
+  if (filter === 'all') return lines
+  return lines.filter((line) => inLengthFilter(line.markText, filter))
 }
 
 export function inReadingScope(book: { finishReading: boolean; progress: number | null }, scope: ReadingScope): boolean {

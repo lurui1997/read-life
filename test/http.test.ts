@@ -498,6 +498,63 @@ describe('开屏一句', () => {
     expect(await (await app.request('/api/encounter')).json()).toEqual({ encounters: [] })
     db.close()
   })
+
+  it('随机划线可以按 200 字过滤或只看长划线，分类列表不受影响', async () => {
+    const db = tempDb()
+    const ancient = Math.floor(Date.now() / 1000) - 400 * 86400
+    const short = '字'.repeat(199)
+    const exact = '字'.repeat(200)
+    const long = '字'.repeat(201)
+    const emojiShort = '😀'.repeat(199)
+    const emojiLong = '😀'.repeat(200)
+    db.upsertShelfBook(shelfBook({ bookId: 'lit', title: '文', readUpdateTime: ancient, category: '文学-小说' }))
+    db.upsertShelfBook(shelfBook({ bookId: 'his', title: '史', readUpdateTime: ancient, category: '历史' }))
+    const chapter = [{ chapterUid: 1, chapterIdx: 1, title: '章' }]
+    db.replaceHighlights('lit', 5, chapter, [
+      { bookmarkId: 'short', chapterUid: 1, markText: short, range: null },
+      { bookmarkId: 'exact', chapterUid: 1, markText: exact, range: null },
+      { bookmarkId: 'long', chapterUid: 1, markText: long, range: null },
+      { bookmarkId: 'emoji-short', chapterUid: 1, markText: emojiShort, range: null },
+      { bookmarkId: 'emoji-long', chapterUid: 1, markText: emojiLong, range: null },
+    ])
+    db.replaceHighlights('his', 1, chapter, [
+      { bookmarkId: 'his-long', chapterUid: 1, markText: long, range: null },
+    ])
+    const app = createApp({ db, createClient: () => fakeWeread({}) })
+    const ids = async (path: string, init?: RequestInit) => {
+      const body = await (await app.request(path, init)).json() as { encounters?: Array<{ bookmarkId: string }>; sections?: unknown }
+      expect(body.sections).toBeUndefined()
+      return (body.encounters ?? []).map((item) => item.bookmarkId).sort()
+    }
+    const allIds = ['emoji-long', 'emoji-short', 'exact', 'his-long', 'long', 'short']
+    expect(await ids('/api/encounter?count=10')).toEqual(allIds)
+    expect(await ids('/api/encounter?count=10&length=all')).toEqual(allIds)
+    expect(await ids('/api/encounter?count=10&length=nope')).toEqual(allIds)
+    expect(await ids('/api/encounter?count=10&length=exclude-long')).toEqual(['emoji-short', 'short'])
+    expect(await ids('/api/encounter?count=10&length=only-long')).toEqual(['emoji-long', 'exact', 'his-long', 'long'])
+    expect(await ids('/api/encounter?count=1&length=exclude-long')).toHaveLength(1)
+    expect(await ids('/api/encounter', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ count: 3, length: 'only-long', exclude: ['exact'] }),
+    })).toEqual(['emoji-long', 'his-long', 'long'])
+    expect(await ids(`/api/encounter?count=10&section=${encodeURIComponent('文学')}&length=exclude-long`)).toEqual(['emoji-short', 'short'])
+    expect(await ids(`/api/encounter?count=10&section=${encodeURIComponent('文学')}&length=only-long`)).toEqual(['emoji-long', 'exact', 'long'])
+    const listed = await (await app.request(`/api/encounter/lines?view=category&section=${encodeURIComponent('文学')}`)).json() as { total: number; encounters: Array<{ bookmarkId: string }> }
+    expect(listed.total).toBe(5)
+    expect(listed.encounters.map((item) => item.bookmarkId).sort()).toEqual(['emoji-long', 'emoji-short', 'exact', 'long', 'short'])
+    const listedLong = await (await app.request(`/api/encounter/lines?view=category&section=${encodeURIComponent('文学')}&length=only-long`)).json() as { total: number; encounters: Array<{ bookmarkId: string }> }
+    expect(listedLong.total).toBe(5)
+    expect(listedLong.encounters.map((item) => item.bookmarkId).sort()).toEqual(['emoji-long', 'emoji-short', 'exact', 'long', 'short'])
+    db.setShare(undefined, { enabled: true, token: 'tok' })
+    expect(await ids('/api/public/shelves/tok/encounter?count=10&length=exclude-long')).toEqual(['emoji-short', 'short'])
+    expect(await ids('/api/public/shelves/tok/encounter', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ count: 10, length: 'only-long' }),
+    })).toEqual(['emoji-long', 'exact', 'his-long', 'long'])
+    db.close()
+  })
 })
 
 describe('微信读书客户端', () => {

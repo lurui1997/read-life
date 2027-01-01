@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { getEncounter, getEncounterLines, getPublicEncounter, getPublicEncounterLines } from './api'
 import { CopyHighlightButton } from './CopyHighlightButton'
-import { encounterHref, encounterView, readingScope, rememberEncounters, sharedBookHref, type Encounter, type EncounterSection, type EncounterView, type ReadingScope } from '../shared/encounter'
+import { encounterHref, encounterView, lengthFilter, readingScope, rememberEncounters, sharedBookHref, type Encounter, type EncounterSection, type EncounterView, type LengthFilter, type ReadingScope } from '../shared/encounter'
 
 const countKey = 'read-life.encounter-count'
 const scopeKey = 'read-life.encounter-scope'
 const viewKey = 'read-life.encounter-view'
+const lengthKey = 'read-life.encounter-length'
 const scopes: Array<{ id: ReadingScope; label: string }> = [
   { id: 'all', label: '所有书籍' },
   { id: 'finished', label: '已读完' },
@@ -16,6 +17,11 @@ const views: Array<{ id: EncounterView; label: string }> = [
   { id: 'flat', label: '随机' },
   { id: 'group', label: '分组' },
   { id: 'category', label: '分类' },
+]
+const lengths: Array<{ id: LengthFilter; label: string }> = [
+  { id: 'all', label: '全部' },
+  { id: 'exclude-long', label: '过滤 200 字以上' },
+  { id: 'only-long', label: '只看 200 字以上' },
 ]
 const countPresets = [3, 5, 10, 20]
 const minCount = 1
@@ -47,6 +53,7 @@ export function EncounterPage({
   const [count, setCount] = useState(readCount)
   const [scope, setScope] = useState(readScope)
   const [view, setView] = useState(readView)
+  const [length, setLength] = useState(readLength)
   const [custom, setCustom] = useState(() => !countPresets.includes(readCount()))
   const [draft, setDraft] = useState(() => String(readCount()))
   const [error, setError] = useState('')
@@ -63,12 +70,12 @@ export function EncounterPage({
   pagesRef.current = pages
   subsRef.current = subs
 
-  const loadFlat = useCallback((exclude: string[], nextCount: number, nextScope: ReadingScope, scroll: boolean, mine: number) => {
+  const loadFlat = useCallback((exclude: string[], nextCount: number, nextScope: ReadingScope, nextLength: LengthFilter, scroll: boolean, mine: number) => {
     if (exclude.length === 0) flatHistory.current = []
     setError('')
     const request = shareToken
-      ? getPublicEncounter(shareToken, exclude, nextCount, nextScope, 'flat')
-      : getEncounter(exclude, nextCount, nextScope, 'flat')
+      ? getPublicEncounter(shareToken, exclude, nextCount, nextScope, 'flat', '', '', nextLength)
+      : getEncounter(exclude, nextCount, nextScope, 'flat', '', '', nextLength)
     void request
       .then((next) => {
         if (mine !== epoch.current || !('encounters' in next)) return
@@ -90,8 +97,8 @@ export function EncounterPage({
     setSampleError('')
     setSampleLines(null)
     const request = shareToken
-      ? getPublicEncounter(shareToken, exclude, count, scope, 'flat', key, sub)
-      : getEncounter(exclude, count, scope, 'flat', key, sub)
+      ? getPublicEncounter(shareToken, exclude, count, scope, 'flat', key, sub, length)
+      : getEncounter(exclude, count, scope, 'flat', key, sub, length)
     void request
       .then((next) => {
         if (mine !== sampleEpoch.current || !('encounters' in next)) return
@@ -102,7 +109,7 @@ export function EncounterPage({
         if (mine !== sampleEpoch.current) return
         setSampleError(reason.message)
       })
-  }, [count, scope, shareToken])
+  }, [count, length, scope, shareToken])
 
   const fetchLines = useCallback((key: string, offset: number, mine: number, sub?: string) => {
     if (view === 'flat') return
@@ -162,8 +169,8 @@ export function EncounterPage({
     setEncounters(null)
     setSections(null)
     setPages({})
-    loadFlat([], count, scope, false, ++epoch.current)
-  }, [libraryVersion, count, scope, view, loadFlat])
+    loadFlat([], count, scope, length, false, ++epoch.current)
+  }, [libraryVersion, count, length, scope, view, loadFlat])
 
   useEffect(() => {
     if (view === 'flat') return
@@ -236,8 +243,8 @@ export function EncounterPage({
     if (view !== 'flat') return
     const seen = flatHistory.current
     const exclude = seen.length > 0 ? seen : (encounters ?? []).map((item) => item.bookmarkId)
-    loadFlat(exclude, count, scope, true, ++epoch.current)
-  }, [count, encounters, loadFlat, loadSample, sampleKey, sampleLines, scope, view])
+    loadFlat(exclude, count, scope, length, true, ++epoch.current)
+  }, [count, encounters, length, loadFlat, loadSample, sampleKey, sampleLines, scope, view])
 
   useEffect(() => {
     if (view !== 'flat' && !(view === 'category' && sampleKey)) return
@@ -297,6 +304,15 @@ export function EncounterPage({
       localStorage.setItem(viewKey, next)
     } catch {
       // 写不进时，这次页面里的看法仍然有效
+    }
+  }
+
+  function chooseLength(next: LengthFilter) {
+    setLength(next)
+    try {
+      localStorage.setItem(lengthKey, next)
+    } catch {
+      // 写不进时，这次页面里的长度选择仍然有效
     }
   }
 
@@ -373,7 +389,7 @@ export function EncounterPage({
       </div>
       {error ? <p className="error">{error}</p> : null}
       {waiting ? <p className="state-message">{view === 'flat' ? '正在抽出…' : '正在列出…'}</p> : null}
-      {flatEmpty || groupedEmpty ? <p className="state-message">{encounterEmptyCopy(scope, view)}</p> : null}
+      {flatEmpty || groupedEmpty ? <p className="state-message">{encounterEmptyCopy(scope, view, view === 'flat' ? length : 'all')}</p> : null}
       {view === 'flat' && encounters && encounters.length > 0 ? <EncounterList lines={encounters} shareToken={shareToken} /> : null}
       {view !== 'flat' && sections && sections.length > 0 ? (
         <EncounterSections
@@ -386,7 +402,7 @@ export function EncounterPage({
           onMore={loadMore}
           onSub={chooseSub}
           onSample={view === 'category' ? toggleSample : undefined}
-          sample={sampleKey ? { key: sampleKey, lines: sampleLines, error: sampleError, sub: subs[sampleKey] ?? '全部' } : null}
+          sample={sampleKey ? { key: sampleKey, lines: sampleLines, error: sampleError, sub: subs[sampleKey] ?? '全部', length } : null}
           sampleTools={sampleKey ? drawTools(refresh) : undefined}
         />
       ) : null}
@@ -400,32 +416,41 @@ export function EncounterPage({
         <button type="button" className="encounter-refresh" aria-keyshortcuts="r" onClick={onRefresh}>
           重新随机
         </button>
-        <label className="encounter-count">
-          <select aria-label="每次条数" value={custom ? 'custom' : String(count)} onChange={(event) => chooseCount(event.target.value)}>
-            {countPresets.map((preset) => (
-              <option key={preset} value={preset}>{preset} 条</option>
-            ))}
-            <option value="custom">自定义</option>
-          </select>
-          {custom ? (
-            <input
-              ref={customInput}
-              type="number"
-              inputMode="numeric"
-              min={minCount}
-              max={maxCount}
-              aria-label="自定义条数"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onBlur={commitDraft}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter') return
-                event.preventDefault()
-                commitDraft()
-              }}
-            />
-          ) : null}
-        </label>
+        <div className="encounter-tools-end">
+          <label className="encounter-count encounter-length">
+            <select aria-label="划线长度" value={length} onChange={(event) => chooseLength(lengthFilter(event.target.value))}>
+              {lengths.map((item) => (
+                <option key={item.id} value={item.id}>{item.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="encounter-count">
+            <select aria-label="每次条数" value={custom ? 'custom' : String(count)} onChange={(event) => chooseCount(event.target.value)}>
+              {countPresets.map((preset) => (
+                <option key={preset} value={preset}>{preset} 条</option>
+              ))}
+              <option value="custom">自定义</option>
+            </select>
+            {custom ? (
+              <input
+                ref={customInput}
+                type="number"
+                inputMode="numeric"
+                min={minCount}
+                max={maxCount}
+                aria-label="自定义条数"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                onBlur={commitDraft}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter') return
+                  event.preventDefault()
+                  commitDraft()
+                }}
+              />
+            ) : null}
+          </label>
+        </div>
       </div>
     )
   }
@@ -436,6 +461,7 @@ export type SectionSample = {
   lines: Encounter[] | null
   error: string
   sub: string
+  length?: LengthFilter
 }
 
 export function EncounterSections({
@@ -533,14 +559,16 @@ function SampleBody({
   const lines = sample.lines ?? []
   return (
     <>
-      {lines.length === 0 ? <p className="state-message">{categorySampleEmpty(label, sample.sub)}</p> : <EncounterList lines={lines} shareToken={shareToken} />}
+      {lines.length === 0 ? <p className="state-message">{categorySampleEmpty(label, sample.sub, sample.length)}</p> : <EncounterList lines={lines} shareToken={shareToken} />}
       {tools}
     </>
   )
 }
 
-function categorySampleEmpty(label: string, sub: string): string {
+function categorySampleEmpty(label: string, sub: string, length: LengthFilter = 'all'): string {
   const name = sub && sub !== '全部' ? sub : label
+  if (length === 'exclude-long') return `${name}里，没有短于 200 字的划线。`
+  if (length === 'only-long') return `${name}里，没有 200 字以上的划线。`
   return `${name}里，还没有划线。`
 }
 
@@ -607,8 +635,18 @@ function readScope(): ReadingScope {
   }
 }
 
-export function encounterEmptyCopy(scope: ReadingScope, _view: EncounterView): string {
+function readLength(): LengthFilter {
+  try {
+    return lengthFilter(localStorage.getItem(lengthKey))
+  } catch {
+    return 'all'
+  }
+}
+
+export function encounterEmptyCopy(scope: ReadingScope, _view: EncounterView, length: LengthFilter = 'all'): string {
   const where = scope === 'finished' ? '已读完的书里，' : scope === 'reading' ? '进行中的书里，' : ''
+  if (length === 'exclude-long') return `${where}没有短于 200 字的划线。`
+  if (length === 'only-long') return `${where}没有 200 字以上的划线。`
   return `${where}还没有划线。`
 }
 
