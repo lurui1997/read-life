@@ -53,7 +53,7 @@ export function freshNotePath(folder: string, title: string, bookId: string, use
 }
 
 export function frontmatterBookId(content: string): string | null {
-  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)
+  const match = content.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/)
   if (!match?.[1]) return null
   const line = match[1].split('\n').find((item) => item.startsWith('bookId:'))
   if (!line) return null
