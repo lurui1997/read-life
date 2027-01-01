@@ -90,7 +90,7 @@ export function renderBookNote(book: VaultBook, groups: string[]): string {
     lines.push(`## ${headingText(chapter.title, '未分章')}`, '')
     highlights.forEach((highlight, index) => {
       if (index > 0) lines.push('')
-      for (const row of highlight.markText.split('\n')) lines.push(`> ${row}`)
+      for (const row of highlight.markText.split(/\r\n?|\n/)) lines.push(`> ${row}`)
       lines.push(`^${highlightBlockId(highlight.bookmarkId)}`)
     })
     lines.push('')

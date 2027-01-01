@@ -7,7 +7,7 @@ export function highlightsToMarkdown(book: BookDetail): string {
     lines.push('', `## ${oneLine(chapter.title) || '未分章'}`, '')
     chapter.highlights.forEach((highlight, index) => {
       if (index > 0) lines.push('')
-      for (const row of highlight.markText.split('\n')) lines.push(`> ${row}`)
+      for (const row of highlight.markText.split(/\r\n?|\n/)) lines.push(`> ${row}`)
     })
   }
   return `${lines.join('\n')}\n`
