@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aggregateEncounters, categoryPool, encounterHistoryLimit, inReadingScope, isForgotten, isStandaloneSentence, pageSectionHighlights, pickEncounters, readingScope, rememberEncounters, sectionPageMax, type EncounterCandidate, type SectionLine } from '../src/shared/encounter'
+import { aggregateEncounters, categoryPool, encounterHistoryLimit, highlightLength, inLengthFilter, inReadingScope, isForgotten, isStandaloneSentence, lengthFilter, pageSectionHighlights, pickEncounters, readingScope, rememberEncounters, sectionPageMax, type EncounterCandidate, type SectionLine } from '../src/shared/encounter'
 
 const now = new Date(2026, 8, 28, 12)
 
@@ -214,6 +214,40 @@ describe('还能独立读的划线', () => {
     ], now, 5, () => 0, [])
     expect(drawn.map((item) => item.bookmarkId)).toEqual(['kept'])
     expect(drawn[0]?.markText).toBe('但是这句接上文。')
+  })
+
+  it('长度筛选默认全部，未知取值也当作全部', () => {
+    expect(lengthFilter(undefined)).toBe('all')
+    expect(lengthFilter(null)).toBe('all')
+    expect(lengthFilter('')).toBe('all')
+    expect(lengthFilter('nope')).toBe('all')
+    expect(lengthFilter('all')).toBe('all')
+    expect(lengthFilter('exclude-long')).toBe('exclude-long')
+    expect(lengthFilter('only-long')).toBe('only-long')
+  })
+
+  it('按去掉空白后的 Unicode 码点数判断 200 字以上', () => {
+    const chars = (count: number, unit = '字') => unit.repeat(count)
+    expect(highlightLength(`  ${chars(199)}  `)).toBe(199)
+    expect(highlightLength(chars(200))).toBe(200)
+    expect(highlightLength(chars(201))).toBe(201)
+    expect(inLengthFilter(chars(199), 'all')).toBe(true)
+    expect(inLengthFilter(chars(200), 'all')).toBe(true)
+    expect(inLengthFilter(chars(199), 'exclude-long')).toBe(true)
+    expect(inLengthFilter(chars(200), 'exclude-long')).toBe(false)
+    expect(inLengthFilter(chars(201), 'exclude-long')).toBe(false)
+    expect(inLengthFilter(chars(199), 'only-long')).toBe(false)
+    expect(inLengthFilter(chars(200), 'only-long')).toBe(true)
+    expect(inLengthFilter(chars(201), 'only-long')).toBe(true)
+    const emoji199 = chars(199, '😀')
+    const emoji200 = chars(200, '😀')
+    expect(emoji199.length).toBe(398)
+    expect(highlightLength(emoji199)).toBe(199)
+    expect(highlightLength(emoji200)).toBe(200)
+    expect(inLengthFilter(emoji199, 'only-long')).toBe(false)
+    expect(inLengthFilter(emoji200, 'only-long')).toBe(true)
+    expect(inLengthFilter(emoji199, 'exclude-long')).toBe(true)
+    expect(inLengthFilter(` ${chars(200, '，')} `, 'only-long')).toBe(true)
   })
 
   it('已读完和进行中按进度分开，没开始的书只留在所有书籍', () => {

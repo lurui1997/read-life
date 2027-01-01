@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { Encounter } from '../src/shared/encounter'
-import { EncounterSections, encounterEmptyCopy, type SectionPage } from '../src/web/EncounterPage'
+import { EncounterPage, EncounterSections, encounterEmptyCopy, type SectionPage } from '../src/web/EncounterPage'
 
 function encounter(patch: Partial<Encounter> = {}): Encounter {
   return {
@@ -178,6 +178,14 @@ describe('分类和分组展开后的划线', () => {
     expect(empty).toContain('财经里，还没有划线。')
     expect(empty).not.toContain(fragment)
 
+    const lengthEmpty = renderToStaticMarkup(createElement(EncounterSections, {
+      ...base,
+      open: ['经济理财'],
+      sample: { key: '经济理财', lines: [], error: '', sub: '财经', length: 'only-long' },
+    }))
+    expect(lengthEmpty).toContain('财经里，没有 200 字以上的划线。')
+    expect(lengthEmpty).not.toContain('财经里，还没有划线。')
+
     const loading = renderToStaticMarkup(createElement(EncounterSections, {
       ...base,
       open: ['经济理财'],
@@ -204,5 +212,21 @@ describe('分类和分组展开后的划线', () => {
     expect(encounterEmptyCopy('finished', 'flat')).toBe('已读完的书里，还没有划线。')
     expect(encounterEmptyCopy('finished', 'category')).toBe('已读完的书里，还没有划线。')
     expect(encounterEmptyCopy('all', 'group')).toBe('还没有划线。')
+  })
+
+  it('长度筛选把随机池抽空时，空状态会提到 200 字', () => {
+    expect(encounterEmptyCopy('all', 'flat', 'all')).toBe('还没有划线。')
+    expect(encounterEmptyCopy('all', 'flat', 'exclude-long')).toBe('没有短于 200 字的划线。')
+    expect(encounterEmptyCopy('reading', 'flat', 'only-long')).toBe('进行中的书里，没有 200 字以上的划线。')
+    expect(encounterEmptyCopy('finished', 'flat', 'exclude-long')).toBe('已读完的书里，没有短于 200 字的划线。')
+  })
+
+  it('随机工具栏可以切换全部、过滤和只看 200 字以上', () => {
+    const html = renderToStaticMarkup(createElement(EncounterPage, { libraryVersion: 0 }))
+    expect(html).toContain('划线长度')
+    expect(html).toContain('全部')
+    expect(html).toContain('过滤 200 字以上')
+    expect(html).toContain('只看 200 字以上')
+    expect(html).toContain('重新随机')
   })
 })

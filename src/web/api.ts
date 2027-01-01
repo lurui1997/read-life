@@ -1,4 +1,4 @@
-import { sectionPageSize, type Encounter, type EncounterSection, type EncounterView, type ReadingScope } from '../shared/encounter'
+import { sectionPageSize, type Encounter, type EncounterSection, type EncounterView, type LengthFilter, type ReadingScope } from '../shared/encounter'
 import type { ReviewQuote, ReviewThemeGroup } from '../shared/review'
 import type { MapQuote, MapSourceBook } from '../shared/reading-map'
 import type { BookDetail, BooksResponse, SyncStatus } from '../shared/types'
@@ -65,8 +65,8 @@ export type EncounterBoard =
   | { encounters: Encounter[] }
   | { sections: EncounterSection[] }
 
-export function getEncounter(exclude: string[] = [], count = 3, scope: ReadingScope = 'all', view: EncounterView = 'flat', section = '', sub = '') {
-  return requestEncounter('/api/encounter', exclude, count, scope, view, section, sub)
+export function getEncounter(exclude: string[] = [], count = 3, scope: ReadingScope = 'all', view: EncounterView = 'flat', section = '', sub = '', length: LengthFilter = 'all') {
+  return requestEncounter('/api/encounter', exclude, count, scope, view, section, sub, length)
 }
 
 export type EncounterLines = {
@@ -155,8 +155,8 @@ export function getPublicMapQuotes(token: string, category: string) {
   return request<{ quotes: MapQuote[] }>(`/api/public/shelves/${encodeURIComponent(token)}/map/quotes?${query}`)
 }
 
-export function getPublicEncounter(token: string, exclude: string[] = [], count = 3, scope: ReadingScope = 'all', view: EncounterView = 'flat', section = '', sub = '') {
-  return requestEncounter(`/api/public/shelves/${encodeURIComponent(token)}/encounter`, exclude, count, scope, view, section, sub)
+export function getPublicEncounter(token: string, exclude: string[] = [], count = 3, scope: ReadingScope = 'all', view: EncounterView = 'flat', section = '', sub = '', length: LengthFilter = 'all') {
+  return requestEncounter(`/api/public/shelves/${encodeURIComponent(token)}/encounter`, exclude, count, scope, view, section, sub, length)
 }
 
 export function getPublicEncounterLines(
@@ -171,19 +171,21 @@ export function getPublicEncounterLines(
   return requestLines(`/api/public/shelves/${encodeURIComponent(token)}/encounter/lines`, section, scope, view, offset, limit, sub)
 }
 
-function requestEncounter(path: string, exclude: string[], count: number, scope: ReadingScope, view: EncounterView, section = '', sub = '') {
+function requestEncounter(path: string, exclude: string[], count: number, scope: ReadingScope, view: EncounterView, section = '', sub = '', length: LengthFilter = 'all') {
   const chosenSection = section.trim()
   const chosenSub = sub.trim()
   const narrowed = chosenSection ? { section: chosenSection, ...(chosenSub && chosenSub !== '全部' ? { sub: chosenSub } : {}) } : {}
+  const lengthChoice = length !== 'all' ? { length } : {}
   if (exclude.length === 0) {
     const params = new URLSearchParams({ count: String(count), ...narrowed })
     if (scope !== 'all') params.set('scope', scope)
     if (view !== 'flat') params.set('view', view)
+    if (length !== 'all') params.set('length', length)
     return request<EncounterBoard>(`${path}?${params}`)
   }
   return request<EncounterBoard>(path, {
     method: 'POST',
-    body: JSON.stringify({ count, scope, view, exclude, ...narrowed }),
+    body: JSON.stringify({ count, scope, view, exclude, ...narrowed, ...lengthChoice }),
   })
 }
 
