@@ -18,10 +18,10 @@ const views: Array<{ id: EncounterView; label: string }> = [
   { id: 'group', label: '分组' },
   { id: 'category', label: '分类' },
 ]
-const lengths: Array<{ id: LengthFilter; label: string }> = [
-  { id: 'all', label: '全部' },
-  { id: 'exclude-long', label: '过滤 200 字以上' },
-  { id: 'only-long', label: '只看 200 字以上' },
+const lengths: Array<{ id: LengthFilter; label: string; title: string }> = [
+  { id: 'all', label: '全部', title: '长短不论' },
+  { id: 'exclude-long', label: '短些', title: '去掉 200 字以上' },
+  { id: 'only-long', label: '长些', title: '只看 200 字以上' },
 ]
 const countPresets = [3, 5, 10, 20]
 const minCount = 1
@@ -417,13 +417,19 @@ export function EncounterPage({
           重新随机
         </button>
         <div className="encounter-tools-end">
-          <label className="encounter-count encounter-length">
-            <select aria-label="划线长度" value={length} onChange={(event) => chooseLength(lengthFilter(event.target.value))}>
-              {lengths.map((item) => (
-                <option key={item.id} value={item.id}>{item.label}</option>
-              ))}
-            </select>
-          </label>
+          <div className="encounter-lengths" role="group" aria-label="划线长短">
+            {lengths.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={length === item.id}
+                title={item.title}
+                onClick={() => chooseLength(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
           <label className="encounter-count">
             <select aria-label="每次条数" value={custom ? 'custom' : String(count)} onChange={(event) => chooseCount(event.target.value)}>
               {countPresets.map((preset) => (

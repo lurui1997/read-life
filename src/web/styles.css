@@ -1092,8 +1092,30 @@ button:disabled {
   max-width: 100%;
 }
 
-.encounter-length select {
-  max-width: min(100%, 12rem);
+.encounter-lengths {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.encounter-lengths button {
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  padding: 0 0 4px;
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.encounter-lengths button:hover {
+  color: var(--ink);
+}
+
+.encounter-lengths button[aria-pressed='true'] {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
 }
 
 .encounter-count {
@@ -2519,7 +2541,7 @@ button:disabled {
   .encounter-more,
   .encounter-count select,
   .encounter-count input,
-  .encounter-length select {
+  .encounter-lengths button {
     min-height: 44px;
   }
 

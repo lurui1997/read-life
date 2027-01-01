@@ -221,12 +221,15 @@ describe('分类和分组展开后的划线', () => {
     expect(encounterEmptyCopy('finished', 'flat', 'exclude-long')).toBe('已读完的书里，没有短于 200 字的划线。')
   })
 
-  it('随机工具栏可以切换全部、过滤和只看 200 字以上', () => {
+  it('随机工具栏用短标签切换长短，不把筛选规则写成按钮名', () => {
     const html = renderToStaticMarkup(createElement(EncounterPage, { libraryVersion: 0 }))
-    expect(html).toContain('划线长度')
+    expect(html).toContain('划线长短')
     expect(html).toContain('全部')
-    expect(html).toContain('过滤 200 字以上')
+    expect(html).toContain('短些')
+    expect(html).toContain('长些')
+    expect(html).toContain('去掉 200 字以上')
     expect(html).toContain('只看 200 字以上')
+    expect(html).not.toContain('过滤 200 字以上')
     expect(html).toContain('重新随机')
   })
 })
